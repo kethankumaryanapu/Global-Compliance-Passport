@@ -1154,7 +1154,141 @@ async function main() {
     });
   }
 
+  // 9. Authoritative MCA Corporate Registry Mirror (Idempotent upserts, never deletes user records)
+  const mcaRegistrySeeds = [
+    // Existing seeded startups (ACTIVE)
+    {
+      crn: 'U72900TS2026PTC198432',
+      legalName: 'Acme AI Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'TS',
+      incorporationYear: 2026,
+      industrySector: 'IT / Software Services',
+      registeredAddress: 'Mindspace Cyberabad, Hitech City, Hyderabad, Telangana 500081',
+    },
+    {
+      crn: 'U10799TS2025PTC184210',
+      legalName: 'GreenFood Biotech Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'TS',
+      incorporationYear: 2025,
+      industrySector: 'Food & Beverage',
+      registeredAddress: 'Genome Valley, Shamirpet, Hyderabad, Telangana 500101',
+    },
+    {
+      crn: 'U62011KA2026OPC091234',
+      legalName: 'SoloDev Systems (OPC) Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'One Person Company',
+      rocState: 'KA',
+      incorporationYear: 2026,
+      industrySector: 'IT / Software Services',
+      registeredAddress: 'HSR Layout Sector 2, Bengaluru, Karnataka 560102',
+    },
+    // Fresh unregistered ACTIVE CRNs for testing onboarding
+    {
+      crn: 'U10799TG2024PTC419283',
+      legalName: 'HarvestPure Organics Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'TG',
+      incorporationYear: 2024,
+      industrySector: 'Food & Beverage',
+      registeredAddress: 'Road No. 12, Banjara Hills, Hyderabad, Telangana 500034',
+    },
+    {
+      crn: 'U11049MH2023PTC387412',
+      legalName: 'Deccan Craft Beverages Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'MH',
+      incorporationYear: 2023,
+      industrySector: 'Food & Beverage',
+      registeredAddress: 'Lower Parel, Mumbai, Maharashtra 400013',
+    },
+    {
+      crn: 'U62099KA2025PTC208741',
+      legalName: 'NebulaGrid Cloud Systems Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'KA',
+      incorporationYear: 2025,
+      industrySector: 'IT / Software Services',
+      registeredAddress: '100 Feet Road, Indiranagar, Bengaluru, Karnataka 560038',
+    },
+    {
+      crn: 'U63112DL2024PTC431905',
+      legalName: 'BharatVector Labs Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'DL',
+      incorporationYear: 2024,
+      industrySector: 'IT / Software Services',
+      registeredAddress: 'Connaught Place, New Delhi, Delhi 110001',
+    },
+    {
+      crn: 'AAJ-4821',
+      legalName: 'AetherVault Advisory Services LLP',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Limited Liability Partnership',
+      rocState: 'MH',
+      incorporationYear: 2024,
+      industrySector: 'LLP / Designated Services',
+      registeredAddress: 'Bandra Kurla Complex, Mumbai, Maharashtra 400051',
+    },
+    {
+      crn: 'U64990MH2025PTC412639',
+      legalName: 'RupeeLedger FinTech Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'MH',
+      incorporationYear: 2025,
+      industrySector: 'FinTech',
+      registeredAddress: 'Nariman Point, Mumbai, Maharashtra 400021',
+    },
+    {
+      crn: 'U86100TN2023PTC164827',
+      legalName: 'VedaPulse Diagnostics Private Limited',
+      companyStatus: 'ACTIVE',
+      corporateType: 'Private Limited Company',
+      rocState: 'TN',
+      incorporationYear: 2023,
+      industrySector: 'Healthcare',
+      registeredAddress: 'T. Nagar, Chennai, Tamil Nadu 600017',
+    },
+    // Struck-off / dissolved entry for negative testing
+    {
+      crn: 'U72900DL2018PTC339418',
+      legalName: 'LegacyByte Infotech Private Limited',
+      companyStatus: 'STRUCK_OFF',
+      corporateType: 'Private Limited Company',
+      rocState: 'DL',
+      incorporationYear: 2018,
+      industrySector: 'IT / Software Services',
+      registeredAddress: 'Nehru Place, New Delhi, Delhi 110019',
+    },
+  ];
+
+  for (const entry of mcaRegistrySeeds) {
+    await prisma.mcaRegistryEntry.upsert({
+      where: { crn: entry.crn },
+      update: {
+        legalName: entry.legalName,
+        companyStatus: entry.companyStatus,
+        corporateType: entry.corporateType,
+        rocState: entry.rocState,
+        incorporationYear: entry.incorporationYear,
+        industrySector: entry.industrySector,
+        registeredAddress: entry.registeredAddress,
+      },
+      create: entry,
+    });
+  }
+
   console.log('Idempotent seed complete:');
+  console.log(` - Seeded ${mcaRegistrySeeds.length} MCA Registry Entries (ACTIVE & STRUCK_OFF)`);
   console.log(' - Admin: admin@gmail.com / admin@45');
   console.log(' - Institution: icici@bank.com / institution123 (plus hdfc/sequoia/stripe)');
   console.log(' - Startup (IT VERIFIED 6/6): acme@startup.com / startup123 [U72900TS2026PTC198432]');

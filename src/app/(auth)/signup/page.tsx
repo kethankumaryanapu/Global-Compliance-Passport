@@ -1,12 +1,12 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AppContext';
 import { Shield, Mail, Lock, User, Building, Landmark, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
-import CINDecoderPreview from '@/components/CINDecoderPreview';
+import CINDecoderPreview, { AuthoritativeCrnCheck } from '@/components/CINDecoderPreview';
 import BrandLogo from '@/components/BrandLogo';
 
 export default function Signup() {
@@ -22,12 +22,71 @@ export default function Signup() {
   // Startup Specifics
   const [companyName, setCompanyName] = useState('');
   const [regNumber, setRegNumber] = useState('');
+  const [checkingCrn, setCheckingCrn] = useState(false);
+  const [crnVerification, setCrnVerification] = useState<AuthoritativeCrnCheck | null>(null);
 
   // Institution Specifics
   const [institutionName, setInstitutionName] = useState('');
   const [description, setDescription] = useState('');
 
   const [loading, setLoading] = useState(false);
+
+  // Live CRN format + duplicate check (with optional MCA legalName suggestion if user hasn't entered one)
+  useEffect(() => {
+    if (role !== 'STARTUP') return;
+
+    const cleaned = regNumber.trim().toUpperCase().replace(/\s+/g, '');
+    if (!cleaned) {
+      setCheckingCrn(false);
+      setCrnVerification(null);
+      return;
+    }
+
+    const isCompleteCandidate =
+      cleaned.length === 21 || /^[A-Z]{3}-?\d{4}$/.test(cleaned);
+
+    if (cleaned.length < 7) {
+      setCheckingCrn(false);
+      setCrnVerification(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    setCheckingCrn(true);
+
+    const debounceMs = isCompleteCandidate ? 120 : 350;
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/crn/verify?crn=${encodeURIComponent(cleaned)}`, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        const data: AuthoritativeCrnCheck = await res.json();
+        if (controller.signal.aborted) return;
+
+        setCrnVerification(data);
+        if (data.valid && data.suggestedLegalName) {
+          setCompanyName((prev) => (prev.trim() ? prev : data.suggestedLegalName!));
+        }
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+        setCrnVerification({
+          valid: false,
+          code: 'INVALID_CRN_FORMAT',
+          message: 'Unable to validate CRN right now. Please retry.',
+        });
+      } finally {
+        if (!controller.signal.aborted) {
+          setCheckingCrn(false);
+        }
+      }
+    }, debounceMs);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [regNumber, role]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -36,9 +95,18 @@ export default function Signup() {
       return;
     }
 
-    if (role === 'STARTUP' && (!companyName || !regNumber)) {
-      toast.error('Please fill in all company registration details.');
-      return;
+    if (role === 'STARTUP') {
+      if (!companyName.trim() || !regNumber.trim()) {
+        toast.error('Please fill in all company registration details.');
+        return;
+      }
+      if (checkingCrn || !crnVerification?.valid) {
+        toast.error(
+          crnVerification?.message ||
+            'Please enter a valid, unregistered 21-char CIN or 7-char LLPIN.'
+        );
+        return;
+      }
     }
 
     if (role === 'INSTITUTION' && !institutionName) {
@@ -222,7 +290,12 @@ export default function Signup() {
                 </div>
               </div>
 
-              <CINDecoderPreview cin={regNumber} compact />
+              <CINDecoderPreview
+                cin={regNumber}
+                compact
+                checking={checkingCrn}
+                authoritativeResult={crnVerification}
+              />
             </div>
           )}
 
@@ -264,8 +337,11 @@ export default function Signup() {
           {/* Submit Onboarding */}
           <button
             type="submit"
-            disabled={loading}
-            className="w-full inline-flex items-center justify-center px-4 h-11 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-md shadow-primary/10 disabled:opacity-50 mt-2"
+            disabled={
+              loading ||
+              (role === 'STARTUP' && (checkingCrn || !crnVerification?.valid))
+            }
+            className="w-full inline-flex items-center justify-center px-4 h-11 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-md shadow-primary/10 disabled:opacity-50 disabled:cursor-not-allowed mt-2"
           >
             {loading ? (
               <>

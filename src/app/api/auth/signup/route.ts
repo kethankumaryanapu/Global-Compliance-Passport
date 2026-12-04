@@ -8,6 +8,7 @@ import {
 } from '@/lib/auth';
 import { ensureCompanySyncedWithFastAPI } from '@/lib/gcpPassportSync';
 import { getRequiredDocumentsForCIN } from '@/lib/cinParser';
+import { verifyCrnAuthoritative } from '@/lib/crnVerifier';
 
 export async function POST(request: Request) {
   try {
@@ -22,8 +23,7 @@ export async function POST(request: Request) {
     const normalizedEmail = String(email).trim().toLowerCase();
     const normalizedName = String(name).trim();
     const normalizedRole = String(role).trim().toUpperCase();
-    const normalizedRegNumber = regNumber ? String(regNumber).trim().toUpperCase() : '';
-    const normalizedCompanyName = companyName ? String(companyName).trim() : '';
+    const rawRegNumber = regNumber ? String(regNumber).trim().toUpperCase() : '';
 
     if (!['STARTUP', 'INSTITUTION'].includes(normalizedRole)) {
       return NextResponse.json(
@@ -32,9 +32,41 @@ export async function POST(request: Request) {
       );
     }
 
-    if (normalizedRole === 'STARTUP' && (!normalizedCompanyName || !normalizedRegNumber)) {
+    if (normalizedRole === 'STARTUP' && !rawRegNumber) {
       return NextResponse.json(
-        { message: 'Company name and registration number are required.' },
+        {
+          message: 'Corporate Registration Number (21-char CIN or 7-char LLPIN) is required.',
+          code: 'INVALID_CRN_FORMAT',
+        },
+        { status: 422 }
+      );
+    }
+
+    // Validate CRN format + duplicate registration BEFORE creating User or Company
+    let verifiedCrnCheck: Awaited<ReturnType<typeof verifyCrnAuthoritative>> | null = null;
+
+    if (normalizedRole === 'STARTUP') {
+      verifiedCrnCheck = await verifyCrnAuthoritative(rawRegNumber);
+      if (!verifiedCrnCheck.valid) {
+        const httpStatus = verifiedCrnCheck.code === 'CRN_ALREADY_REGISTERED' ? 409 : 422;
+        return NextResponse.json(
+          {
+            message: verifiedCrnCheck.message,
+            code: verifiedCrnCheck.code,
+          },
+          { status: httpStatus }
+        );
+      }
+    }
+
+    const normalizedRegNumber = verifiedCrnCheck ? verifiedCrnCheck.normalizedCrn : rawRegNumber;
+    const userEnteredCompanyName = companyName ? String(companyName).trim() : '';
+    const normalizedCompanyName =
+      userEnteredCompanyName || verifiedCrnCheck?.suggestedLegalName || '';
+
+    if (normalizedRole === 'STARTUP' && !normalizedCompanyName) {
+      return NextResponse.json(
+        { message: 'Registered company name is required.' },
         { status: 400 }
       );
     }
@@ -51,7 +83,10 @@ export async function POST(request: Request) {
       });
       if (existingCompany) {
         return NextResponse.json(
-          { message: 'This registration number is already registered.' },
+          {
+            message: 'This CRN is already registered on Global Compliance Passport.',
+            code: 'CRN_ALREADY_REGISTERED',
+          },
           { status: 409 }
         );
       }
@@ -88,8 +123,12 @@ export async function POST(request: Request) {
           data: {
             name: normalizedCompanyName,
             regNumber: normalizedRegNumber,
-            industry: cinChecklist?.parsed.industrySector || undefined,
+            industry:
+              verifiedCrnCheck?.record?.industrySector ||
+              cinChecklist?.parsed.industrySector ||
+              undefined,
             country: body.country || 'India',
+            address: verifiedCrnCheck?.record?.registeredAddress || undefined,
             userId: user.id,
           },
         });

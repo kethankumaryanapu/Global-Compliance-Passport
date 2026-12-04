@@ -73,6 +73,7 @@ const STATE_MAP: Record<string, string> = {
   TR: 'Tripura',
   UK: 'Uttarakhand',
   UR: 'Uttarakhand',
+  UT: 'Uttarakhand',
   UP: 'Uttar Pradesh',
   WB: 'West Bengal',
 };
