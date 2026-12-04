@@ -23,6 +23,7 @@ import {
   Award
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function Sidebar() {
   const pathname = usePathname();
@@ -154,14 +155,10 @@ export default function Sidebar() {
     <aside className="w-[272px] bg-[#070913]/95 border-r border-indigo-400/15 flex flex-col h-screen sticky top-0 backdrop-blur-xl z-30 shrink-0 shadow-[inset_-1px_0_0_rgba(255,255,255,0.03)]">
       {/* Header / Brand */}
       <div className="h-14 flex items-center px-5 border-b border-indigo-400/15 justify-between shrink-0">
-        <Link href={user?.role === 'ADMIN' ? '/admin/dashboard' : '/'} className="flex items-center space-x-2.5">
-          <div className="bg-indigo-500/20 p-1.5 rounded-xl border border-indigo-400/35 shadow-[0_0_15px_rgba(99,102,241,0.2)]">
-            <ShieldCheck className="h-4 w-4 text-indigo-300" />
-          </div>
-          <span className="font-bold text-sm tracking-wider uppercase bg-gradient-to-r from-white via-slate-200 to-indigo-300 bg-clip-text text-transparent">
-            Compliance Passport
-          </span>
-        </Link>
+        <BrandLogo
+          href={user?.role === 'ADMIN' ? '/admin/dashboard' : '/'}
+          size="md"
+        />
       </div>
 
       {/* Navigation List */}

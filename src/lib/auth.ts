@@ -6,12 +6,10 @@ export const JWT_SECRET = new TextEncoder().encode(
 );
 
 export const SESSION_COOKIE_NAME = 'session';
-export const SESSION_COOKIE_MAX_AGE = 60 * 60 * 24 * 7; // 7 days
 export const SESSION_COOKIE_OPTIONS = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
   sameSite: 'lax' as const,
-  maxAge: SESSION_COOKIE_MAX_AGE,
   path: '/',
 };
 

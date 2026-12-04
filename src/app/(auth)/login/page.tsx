@@ -3,8 +3,9 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AppContext';
-import { Shield, Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
+import { Mail, Lock, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function Login() {
   const { login } = useAuth();
@@ -53,12 +54,7 @@ export default function Login() {
         {/* Branding Logo */}
         <div className="text-center space-y-2">
           <div className="flex justify-center">
-            <Link href="/" className="inline-flex items-center space-x-2">
-              <div className="bg-primary/25 p-2 rounded-xl border border-primary/30">
-                <Shield className="h-6 w-6 text-primary" />
-              </div>
-              <span className="font-bold text-lg text-foreground tracking-tight">GCP Identity</span>
-            </Link>
+            <BrandLogo href="/" size="md" />
           </div>
           <h2 className="text-2xl font-extrabold text-foreground">Welcome back</h2>
           <p className="text-xs text-muted-foreground">
@@ -80,7 +76,7 @@ export default function Login() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="founder@mystartup.com"
+                placeholder="Email Address"
                 className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
@@ -106,7 +102,7 @@ export default function Login() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••••••"
+                placeholder="Password"
                 className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>

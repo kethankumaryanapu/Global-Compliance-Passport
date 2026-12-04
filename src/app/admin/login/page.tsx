@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useAuth } from '@/context/AppContext';
-import { ShieldCheck, Lock, Mail, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
+import { useAuth, markTabSessionActive } from '@/context/AppContext';
+import { Lock, Mail, Eye, EyeOff, Loader2, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function AdminLoginPage() {
   const router = useRouter();
@@ -39,6 +41,7 @@ export default function AdminLoginPage() {
       });
 
       if (res.ok) {
+        markTabSessionActive();
         toast.success('Admin authorization granted! Redirecting...');
         await refreshUser();
         router.push('/admin/dashboard');
@@ -54,7 +57,7 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 md:px-6 relative overflow-hidden">
+    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 py-10 md:px-6 relative overflow-hidden">
       {/* Background decorations */}
       <div className="absolute top-10 left-10 h-40 w-40 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-10 right-10 h-40 w-40 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -63,8 +66,8 @@ export default function AdminLoginPage() {
       <div className="w-full max-w-md glass-card rounded-3xl p-6 md:p-8 space-y-6 shadow-2xl animate-in fade-in zoom-in-95 duration-300 relative">
         {/* Brand Header */}
         <div className="text-center space-y-2">
-          <div className="inline-flex bg-primary/20 p-2.5 rounded-2xl border border-primary/30 mx-auto text-primary">
-            <ShieldCheck className="h-6 w-6" />
+          <div className="flex justify-center">
+            <BrandLogo href="/" size="md" />
           </div>
           <div className="space-y-1">
             <h1 className="text-xl font-bold tracking-tight text-foreground">Global Compliance Passport</h1>
@@ -93,8 +96,8 @@ export default function AdminLoginPage() {
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@gmail.com"
-                className="bg-transparent outline-none text-foreground w-full text-sm"
+                placeholder="Email Address"
+                className="bg-transparent outline-none text-foreground w-full text-sm placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -109,8 +112,8 @@ export default function AdminLoginPage() {
                 required
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="bg-transparent outline-none text-foreground w-full text-sm"
+                placeholder="Password"
+                className="bg-transparent outline-none text-foreground w-full text-sm placeholder:text-slate-500"
               />
               <button
                 type="button"
@@ -163,6 +166,22 @@ export default function AdminLoginPage() {
             Email: <span className="text-foreground font-mono">admin@gmail.com</span>
           </p>
           <p>Password: <span className="text-foreground font-mono">admin@45</span></p>
+        </div>
+
+        {/* Footer Startup / Institution Login Prompt */}
+        <div className="text-center pt-3 text-xs text-muted-foreground border-t border-indigo-400/15 space-y-2">
+          <div>
+            Startup or Institution?{' '}
+            <Link href="/login" className="text-primary hover:underline font-bold">
+              Go to User Login
+            </Link>
+          </div>
+          <div className="text-xs text-zinc-400 font-medium pt-1 border-t border-indigo-400/10">
+            New to GCP?{' '}
+            <Link href="/signup" className="text-primary hover:underline font-semibold">
+              Create an account
+            </Link>
+          </div>
         </div>
       </div>
     </div>

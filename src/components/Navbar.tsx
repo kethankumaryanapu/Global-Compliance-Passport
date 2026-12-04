@@ -2,8 +2,9 @@
 
 import Link from 'next/link';
 import { useAuth } from '@/context/AppContext';
-import { Shield, ArrowRight, Menu, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowRight, Menu, X } from 'lucide-react';
+import { useState } from 'react';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function Navbar({
   surfaceClassName = 'glass border-b border-border/40',
@@ -12,28 +13,6 @@ export default function Navbar({
 } = {}) {
   const { user } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking');
-
-  useEffect(() => {
-    let active = true;
-    const pingHealth = async () => {
-      try {
-        const res = await fetch('/api/gcp/health', { cache: 'no-store' });
-        if (!active) return;
-        setBackendStatus(res.ok ? 'connected' : 'offline');
-      } catch {
-        if (!active) return;
-        setBackendStatus('offline');
-      }
-    };
-
-    pingHealth();
-    const timer = setInterval(pingHealth, 30000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
-  }, []);
 
   // Determine dashboard URL based on user role
   const getDashboardUrl = () => {
@@ -49,14 +28,7 @@ export default function Navbar({
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
           <div className="flex items-center">
-            <Link href="/" className="flex items-center space-x-2">
-              <div className="bg-primary/20 p-2 rounded-lg border border-primary/30">
-                <Shield className="h-5 w-5 text-primary" />
-              </div>
-              <span className="font-bold text-lg tracking-tight bg-gradient-to-r from-foreground via-neutral-200 to-neutral-500 bg-clip-text text-transparent light:text-foreground">
-                GCP
-              </span>
-            </Link>
+            <BrandLogo href="/" size="md" />
           </div>
 
           {/* Desktop Nav Links */}
@@ -80,36 +52,6 @@ export default function Navbar({
 
           {/* Right Action Items */}
           <div className="hidden md:flex items-center space-x-3">
-            {/* Live FastAPI Crypto Core Status Pill */}
-            <div
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold backdrop-blur-md border transition-colors ${
-                backendStatus === 'connected'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                  : backendStatus === 'offline'
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-                  : 'bg-zinc-500/10 border-border/50 text-muted-foreground'
-              }`}
-              title="Live connectivity status to FastAPI microservice (port 8000)"
-            >
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  backendStatus === 'connected'
-                    ? 'bg-emerald-400 animate-pulse'
-                    : backendStatus === 'offline'
-                    ? 'bg-rose-400'
-                    : 'bg-zinc-400 animate-pulse'
-                }`}
-              />
-              <span>
-                FastAPI Crypto Core:{' '}
-                {backendStatus === 'connected'
-                  ? 'Connected'
-                  : backendStatus === 'offline'
-                  ? 'Offline'
-                  : 'Checking...'}
-              </span>
-            </div>
-
             {user ? (
               <Link
                 href={getDashboardUrl()}
@@ -151,22 +93,6 @@ export default function Navbar({
           {/* Mobile Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden glass border-b border-border/40 px-4 pt-2 pb-4 space-y-1">
-          <div
-            className={`mx-3 my-2 inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-semibold border ${
-              backendStatus === 'connected'
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
-                : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
-            }`}
-          >
-            <span
-              className={`h-2 w-2 rounded-full ${
-                backendStatus === 'connected' ? 'bg-emerald-400' : 'bg-rose-400'
-              }`}
-            />
-            <span>
-              FastAPI Crypto Core: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
-            </span>
-          </div>
           <a
             href="#features"
             onClick={() => setMobileMenuOpen(false)}

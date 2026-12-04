@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  Shield,
   KeyRound,
   ArrowRight,
   CheckCircle2,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import TShareInspector from '@/components/TShareInspector';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function Verify() {
   const router = useRouter();
@@ -41,24 +41,25 @@ export default function Verify() {
   };
 
   return (
-    <div className="min-h-screen radial-glow px-4 py-10 sm:px-6 lg:px-8 flex flex-col items-center justify-center">
+    <div className="min-h-screen bg-[#070913] radial-glow px-4 pt-20 pb-10 sm:px-6 lg:px-8 flex flex-col items-center justify-center relative">
+      <header className="absolute top-0 left-0 right-0 h-16 px-6 flex items-center z-20 pointer-events-none">
+        <div className="pointer-events-auto">
+          <BrandLogo href="/" size="md" />
+        </div>
+      </header>
       <div className="w-full max-w-4xl space-y-6">
         {/* Top Portal Header & Switcher */}
-        <div className="glass p-6 rounded-3xl border border-border shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="glass-card p-6 rounded-3xl shadow-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <Link href="/" className="inline-flex items-center space-x-2">
-              <div className="bg-primary/25 p-2 rounded-xl border border-primary/30">
-                <Shield className="h-6 w-6 text-primary" />
-              </div>
-              <div>
-                <span className="font-bold text-lg text-foreground tracking-tight block">
-                  GCP Verification Portal
-                </span>
-                <span className="text-[11px] text-muted-foreground">
-                  Public Auditor T_share Inspector & Account Verification
-                </span>
-              </div>
-            </Link>
+            <BrandLogo href="/" size="md" />
+            <div className="border-l border-indigo-400/20 pl-3">
+              <span className="font-bold text-base text-slate-100 tracking-tight block">
+                Verification Portal
+              </span>
+              <span className="text-xs text-slate-400">
+                Public Auditor T_share Inspector & Account Verification
+              </span>
+            </div>
           </div>
 
           <div className="inline-flex items-center p-1 rounded-2xl bg-zinc-950/50 border border-border/60">

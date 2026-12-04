@@ -21,6 +21,9 @@ export const metadata: Metadata = {
   title: 'Global Compliance Passport | Trusted Digital Identity for Startups',
   description:
     'Create a trusted reusable compliance identity for your startup. Process documents with AI extraction, verify credentials, and share securely with banks, investors, and institutions.',
+  icons: {
+    icon: '/logo.png',
+  },
   keywords: [
     'compliance',
     'startup identity',

@@ -35,16 +35,28 @@ import {
   Settings as SettingsIcon,
   Bell,
   ShieldAlert,
-  CalendarClock
+  CalendarClock,
+  Loader2
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { GlassSelect, StatutoryIdPill } from '@/components/ui/PortalPrimitives';
 
 export function InstitutionDashboardContent() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
   const searchParams = useSearchParams();
   const router = useRouter();
   const activeTab = searchParams.get('tab') || 'dashboard';
+  const [authorized, setAuthorized] = useState(false);
+
+  useEffect(() => {
+    if (!loading) {
+      if (!user || user.role !== 'INSTITUTION') {
+        router.replace('/');
+      } else {
+        setAuthorized(true);
+      }
+    }
+  }, [user, loading, router]);
 
   // State Management
   const [searchQuery, setSearchQuery] = useState('');
@@ -458,6 +470,14 @@ export function InstitutionDashboardContent() {
     const ind = r.company.industry || 'General Industry';
     industryDistribution[ind] = (industryDistribution[ind] || 0) + 1;
   });
+
+  if (loading || !authorized) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-[#070913] radial-glow">
+        <Loader2 className="h-8 w-8 text-indigo-400 animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen overflow-hidden bg-[#070913]">

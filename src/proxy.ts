@@ -35,24 +35,17 @@ export async function proxy(request: NextRequest) {
 
   const payload = token ? await verifyToken(token) : null;
 
-  // Redirect to login if token is missing or invalid
+  // Redirect to landing page if token is missing or invalid on protected portals
   if (!payload) {
     if (!isAuthPage) {
-      const targetLogin = pathname.startsWith('/admin') ? '/admin/login' : '/login';
-      const loginUrl = new URL(targetLogin, request.url);
-      loginUrl.searchParams.set('callbackUrl', pathname);
-      return NextResponse.redirect(loginUrl);
+      return NextResponse.redirect(new URL('/', request.url));
     }
     return NextResponse.next();
   }
 
-  // Redirect logged in users away from login/signup pages
+  // Always allow login/auth pages to render so closed-tab sessions start fresh rather than bouncing straight into a dashboard
   if (isAuthPage) {
-    let target = '/';
-    if (payload.role === 'STARTUP') target = '/startup';
-    else if (payload.role === 'ADMIN') target = '/admin/dashboard';
-    else if (payload.role === 'INSTITUTION') target = '/institution';
-    return NextResponse.redirect(new URL(target, request.url));
+    return NextResponse.next();
   }
 
   // Dashboard route restrictions — all /admin/* routes (except /admin/login) require ADMIN role

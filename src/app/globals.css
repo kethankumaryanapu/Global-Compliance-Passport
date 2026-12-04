@@ -206,4 +206,19 @@ body {
   animation: float-fast 5s ease-in-out infinite;
 }
 
+/* Top-left brand G: CSS indigo-purple upper portion fading cleanly to crisp white */
+.gcp-brand-g {
+  background: linear-gradient(
+    180deg,
+    #818cf8 0%,
+    #6366f1 48%,
+    #a5b4fc 60%,
+    #f8fafc 74%,
+    #f8fafc 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
 

@@ -112,14 +112,11 @@ export default function Home() {
         </section>
 
         {/* How It Works Section */}
-        <section id="how-it-works" className="py-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full bg-transparent">
-          <div className="text-center space-y-3 mb-14">
-            <h2 className="text-sm font-bold text-sky-300 tracking-widest uppercase font-mono">
-              01 // The Lifecycle
-            </h2>
-            <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+        <section id="how-it-works" className="py-12 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto w-full bg-transparent">
+          <div className="text-center space-y-2.5 mb-10">
+            <h2 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
               How It Works
-            </p>
+            </h2>
             <p className="text-base text-slate-200 max-w-xl mx-auto">
               GCP bridges the verification gap between startups and institutions in 4 transparent steps.
             </p>
@@ -171,16 +168,13 @@ export default function Home() {
         {/* Features Grid */}
         <section
           id="features"
-          className="py-20 bg-transparent border-y border-indigo-400/15 px-4 sm:px-6 lg:px-8"
+          className="py-12 sm:py-14 bg-transparent border-y border-indigo-400/15 px-4 sm:px-6 lg:px-8"
         >
           <div className="max-w-7xl mx-auto">
-            <div className="text-center space-y-3 mb-14">
-              <h2 className="text-sm font-bold text-sky-300 tracking-widest uppercase font-mono">
-                02 // Core Capabilities
-              </h2>
-              <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+            <div className="text-center space-y-2.5 mb-10">
+              <h2 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
                 Built for Institutional Trust
-              </p>
+              </h2>
               <p className="text-base text-slate-200 max-w-xl mx-auto">
                 Everything needed to verify corporate identity cleanly across borders without repeated friction.
               </p>
@@ -234,14 +228,11 @@ export default function Home() {
         </section>
 
         {/* Architecture Blueprint Topology Diagram */}
-        <section className="py-20 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full bg-transparent">
-          <div className="text-center space-y-3 mb-12">
-            <h2 className="text-sm font-bold text-sky-300 tracking-widest uppercase font-mono">
-              03 // System Blueprint
-            </h2>
-            <p className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+        <section className="py-12 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-5xl mx-auto w-full bg-transparent">
+          <div className="text-center mb-9">
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
               The Trust Infrastructure
-            </p>
+            </h2>
           </div>
 
           <div className="bg-[#060b19]/70 backdrop-blur-md border border-indigo-400/15 rounded-3xl p-8 space-y-8">
@@ -317,16 +308,13 @@ export default function Home() {
         {/* Benefits Section */}
         <section
           id="benefits"
-          className="py-20 bg-transparent border-y border-indigo-400/15 px-4 sm:px-6 lg:px-8"
+          className="py-12 sm:py-14 bg-transparent border-y border-indigo-400/15 px-4 sm:px-6 lg:px-8"
         >
           <div className="max-w-7xl mx-auto">
-            <div className="text-center space-y-3 mb-14">
-              <h2 className="text-sm font-bold text-sky-300 tracking-widest uppercase font-mono">
-                04 // Value Proposal
-              </h2>
-              <p className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
+            <div className="text-center mb-10">
+              <h2 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-white">
                 The GCP Advantage
-              </p>
+              </h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -360,15 +348,12 @@ export default function Home() {
         {/* FAQ Section */}
         <section
           id="faq"
-          className="py-20 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full bg-transparent"
+          className="py-12 sm:py-14 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full bg-transparent"
         >
-          <div className="text-center space-y-3 mb-12">
-            <h2 className="text-sm font-bold text-sky-300 tracking-widest uppercase font-mono">
-              05 // Knowledge Base
-            </h2>
-            <p className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+          <div className="text-center mb-9">
+            <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
               Frequently Asked Questions
-            </p>
+            </h2>
           </div>
 
           <div className="space-y-4">
@@ -404,8 +389,12 @@ export default function Home() {
         {/* Footer */}
         <footer className="mt-auto border-t border-indigo-400/15 py-8 px-4 sm:px-6 lg:px-8 bg-[#060b19]/65 backdrop-blur-md">
           <div className="max-w-7xl mx-auto flex flex-col md:flex-row items-center justify-between gap-4 text-sm text-slate-300">
-            <div className="flex items-center space-x-2">
-              <Shield className="h-4 w-4 text-sky-300" />
+            <div className="flex items-center space-x-2.5">
+              <img
+                src="/logo.png"
+                alt="GCP Logo"
+                className="h-6 w-6 rounded-md object-contain mix-blend-lighten"
+              />
               <span className="font-bold text-white">Global Compliance Passport</span>
             </div>
             <p>© 2026 GCP Platforms Inc. Built for trusted corporate identities.</p>

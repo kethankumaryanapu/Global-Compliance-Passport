@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import {
-  Shield,
   Mail,
   ArrowRight,
   CheckCircle2,
@@ -12,6 +11,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import BrandLogo from '@/components/BrandLogo';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -65,18 +65,18 @@ export default function ForgotPassword() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center radial-glow px-4 py-12 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 glass p-8 rounded-3xl border border-border shadow-2xl relative">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 h-32 w-32 rounded-full bg-primary/10 blur-2xl pointer-events-none" />
+    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 pt-20 pb-12 sm:px-6 lg:px-8 relative overflow-hidden">
+      <header className="absolute top-0 left-0 right-0 h-16 px-6 flex items-center z-20 pointer-events-none">
+        <div className="pointer-events-auto">
+          <BrandLogo href="/" size="md" />
+        </div>
+      </header>
+      <div className="max-w-md w-full space-y-8 glass-card p-8 rounded-3xl shadow-2xl relative">
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 h-32 w-32 rounded-full bg-indigo-500/15 blur-2xl pointer-events-none" />
 
         <div className="text-center space-y-2">
           <div className="flex justify-center">
-            <Link href="/" className="inline-flex items-center space-x-2">
-              <div className="bg-primary/25 p-2 rounded-xl border border-primary/30">
-                <Shield className="h-6 w-6 text-primary" />
-              </div>
-              <span className="font-bold text-lg text-foreground tracking-tight">GCP Identity</span>
-            </Link>
+            <BrandLogo href="/" size="md" />
           </div>
           <h2 className="text-2xl font-extrabold text-foreground">Reset password</h2>
           <p className="text-xs text-muted-foreground">

@@ -18,7 +18,7 @@ export default function AdminDashboardLayout({
   useEffect(() => {
     if (!loading) {
       if (!user || user.role !== 'ADMIN') {
-        router.push('/admin/login');
+        router.replace('/');
       } else {
         setAuthorized(true);
       }

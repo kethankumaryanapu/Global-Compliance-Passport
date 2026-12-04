@@ -48,6 +48,30 @@ interface AppContextProps {
 
 const AppContext = createContext<AppContextProps | undefined>(undefined);
 
+const TAB_SESSION_KEY = 'gcp_tab_active';
+
+export function markTabSessionActive() {
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.setItem(TAB_SESSION_KEY, '1');
+  }
+}
+
+export function clearTabSessionActive() {
+  if (typeof window !== 'undefined') {
+    window.sessionStorage.removeItem(TAB_SESSION_KEY);
+  }
+}
+
+function isProtectedPortalPath(pathname: string): boolean {
+  if (pathname.startsWith('/startup') || pathname.startsWith('/institution')) {
+    return true;
+  }
+  if (pathname.startsWith('/admin') && pathname !== '/admin/login') {
+    return true;
+  }
+  return false;
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -85,13 +109,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [theme]);
 
-  // Fetch current user session
+  // Fetch current user session (scoped strictly to the active browser tab)
   const refreshUser = async () => {
     try {
-      const response = await fetch('/api/auth/me');
+      const hasTabSession =
+        typeof window !== 'undefined' &&
+        window.sessionStorage.getItem(TAB_SESSION_KEY) === '1';
+
+      const response = await fetch('/api/auth/me', { cache: 'no-store' });
       if (response.ok) {
         const data = await response.json();
-        setUser(data.user);
+        if (data.user) {
+          // Tab was closed and reopened: clear leftover server session so user starts fresh from landing page
+          if (!hasTabSession) {
+            await fetch('/api/auth/logout', { method: 'POST', cache: 'no-store' });
+            setUser(null);
+            setNotifications([]);
+            if (isProtectedPortalPath(pathname)) {
+              router.replace('/');
+            }
+            return;
+          }
+          setUser(data.user);
+        } else {
+          setUser(null);
+        }
       } else {
         setUser(null);
       }
@@ -148,6 +190,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Perform custom JWT login redirect
   const login = (token: string, userData: AuthUser) => {
+    markTabSessionActive();
     setUser(userData);
     toast.success(`Welcome back, ${userData.name}!`);
     
@@ -159,6 +202,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
+      clearTabSessionActive();
       await fetch('/api/auth/logout', { method: 'POST' });
       setUser(null);
       setNotifications([]);
