@@ -35,19 +35,19 @@ export default function AdminSettings() {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
       {/* Configuration Settings (Left columns) */}
       <form onSubmit={handleSaveConfig} className="lg:col-span-2 bg-card/40 border border-border/40 rounded-3xl p-6 space-y-6">
-        <h3 className="text-sm font-bold text-foreground flex items-center">
+        <h3 className="text-base font-bold text-foreground flex items-center">
           <Cpu className="h-4.5 w-4.5 text-primary mr-2" />
           OCR & AI Models Pipeline Configuration
         </h3>
 
-        <div className="space-y-4 text-xs">
+        <div className="space-y-4 text-sm">
           {/* Threshold */}
           <div className="space-y-2">
-            <div className="flex justify-between items-center text-xs">
+            <div className="flex justify-between items-center text-sm">
               <span className="font-semibold text-zinc-400">Minimum AI OCR Confidence Threshold</span>
               <span className="font-extrabold text-primary font-mono">{ocrThreshold}%</span>
             </div>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               OCR uploads parsing below this threshold will automatically flag "Manual Review Required" warnings.
             </p>
             <input
@@ -63,7 +63,7 @@ export default function AdminSettings() {
           {/* Engine model */}
           <div className="space-y-2 border-t border-border/20 pt-4">
             <span className="font-semibold text-zinc-400">Dynamic Text Extractor LLM</span>
-            <p className="text-[10px] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               Select the parsing engine for scanning company registries and extracting key-value attributes.
             </p>
             <div className="grid grid-cols-3 gap-2">
@@ -72,7 +72,7 @@ export default function AdminSettings() {
                   key={model}
                   type="button"
                   onClick={() => setAiEngine(model)}
-                  className={`p-3 rounded-xl border text-[10px] font-bold transition-all ${
+                  className={`p-3 rounded-xl border text-xs font-bold transition-all ${
                     aiEngine === model
                       ? 'border-primary/50 text-foreground bg-primary/10'
                       : 'border-border/40 text-muted-foreground bg-transparent'
@@ -91,7 +91,7 @@ export default function AdminSettings() {
               <div className="flex justify-between items-center">
                 <div className="space-y-0.5">
                   <span className="font-semibold text-foreground">Immediate Startup Alerts</span>
-                  <p className="text-[10px] text-muted-foreground">Notify when a new startup registers or uploads files.</p>
+                  <p className="text-xs text-muted-foreground">Notify when a new startup registers or uploads files.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -105,7 +105,7 @@ export default function AdminSettings() {
 
           <button
             type="submit"
-            className="inline-flex items-center justify-center px-4 h-9 text-xs font-bold text-white bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
+            className="inline-flex items-center justify-center px-4 h-9 text-sm font-bold text-white bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
           >
             Save Pipeline Changes
           </button>
@@ -115,17 +115,17 @@ export default function AdminSettings() {
       {/* API credentials & info (Right column) */}
       <div className="lg:col-span-1 bg-card/40 border border-border/40 rounded-3xl p-6 space-y-5">
         <div className="pb-2 border-b border-border/40 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-foreground">API Credentials</h3>
+          <h3 className="text-base font-bold text-foreground">API Credentials</h3>
           <Key className="h-4.5 w-4.5 text-primary" />
         </div>
 
-        <div className="space-y-4 text-xs">
-          <p className="text-[10px] text-muted-foreground leading-relaxed">
+        <div className="space-y-4 text-sm">
+          <p className="text-xs text-muted-foreground leading-relaxed">
             Use this master token to call Global Compliance Passport checking functions inside external workflows.
           </p>
 
           <div className="space-y-2">
-            <div className="bg-zinc-950/45 p-3 rounded-2xl font-mono text-[10px] flex justify-between items-center border border-border/30">
+            <div className="bg-zinc-950/45 p-3 rounded-2xl font-mono text-xs flex justify-between items-center border border-border/30">
               <span className="text-foreground select-all">{apiToken}</span>
               <button
                 onClick={handleGenerateNewKey}
@@ -138,11 +138,11 @@ export default function AdminSettings() {
           </div>
 
           <div className="bg-primary/5 border border-primary/20 p-3.5 rounded-2xl space-y-1">
-            <span className="text-[9px] uppercase font-bold text-primary flex items-center">
+            <span className="text-xs uppercase font-bold text-primary flex items-center">
               <Sparkles className="h-3.5 w-3.5 mr-1" />
               System Status
             </span>
-            <p className="text-muted-foreground text-[10px] leading-relaxed">
+            <p className="text-muted-foreground text-xs leading-relaxed">
               All compliance databases (SQLite) and OCR parsing workers are operating at high thresholds.
             </p>
           </div>

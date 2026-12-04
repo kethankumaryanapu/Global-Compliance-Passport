@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { registerGcpStartup, updateGcpStartup } from '@/lib/gcpBackend';
+import { mapCountryToJurisdictionCode } from '@/lib/gcpPassportSync';
 
 export async function GET() {
   try {
@@ -19,13 +21,14 @@ export async function GET() {
 
     const company = await db.company.findUnique({
       where: { id: payload.companyId },
+      include: { passport: true },
     });
 
     if (!company) {
       return NextResponse.json({ message: 'Company registry not found.' }, { status: 404 });
     }
 
-    // Extract GST and PAN numbers from verified documents in the database
+    // Extract GST and PAN numbers from documents in the database
     const gstDoc = await db.document.findFirst({
       where: { companyId: company.id, type: 'GST' },
       orderBy: { createdAt: 'desc' }
@@ -61,7 +64,9 @@ export async function GET() {
         id: company.id,
         name: company.name,
         regNumber: company.regNumber,
-        complianceScore: company.complianceScore,
+        passportStatus: company.passport?.status || 'PENDING_VERIFICATION',
+        verifiedCount: company.passport?.verifiedCount || 0,
+        requiredCount: company.passport?.requiredCount || 0,
         logo: company.logo || '',
         address: company.address || '',
         industry: company.industry || 'Tech & SaaS',
@@ -98,7 +103,7 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const { name, industry, country, address, logo } = body;
 
-    const updatedCompany = await db.company.update({
+    let updatedCompany = await db.company.update({
       where: { id: payload.companyId },
       data: {
         name: name || undefined,
@@ -108,6 +113,57 @@ export async function PATCH(request: Request) {
         logo: logo || undefined,
       },
     });
+
+    // Sync updated profile to FastAPI microservice
+    try {
+      const primaryCode = mapCountryToJurisdictionCode(updatedCompany.country);
+      const syncMetrics = {
+        industry: updatedCompany.industry || 'Tech & SaaS',
+        address: updatedCompany.address || '',
+        country: updatedCompany.country || 'India',
+      };
+      if (updatedCompany.gcpStartupId) {
+        try {
+          await updateGcpStartup(updatedCompany.gcpStartupId, {
+            company_name: updatedCompany.name,
+            primary_jurisdiction: primaryCode,
+            corporate_metrics: syncMetrics,
+          });
+        } catch (patchErr: any) {
+          if (patchErr?.status === 404) {
+            const created = await registerGcpStartup({
+              company_name: updatedCompany.name,
+              registration_number: updatedCompany.regNumber,
+              primary_jurisdiction: primaryCode,
+              target_jurisdictions: ['IN', 'SG', 'US', 'EU'].filter((j) => j !== primaryCode),
+              entity_type: 'Private Limited',
+              corporate_metrics: syncMetrics,
+            });
+            updatedCompany = await db.company.update({
+              where: { id: updatedCompany.id },
+              data: { gcpStartupId: created.id },
+            });
+          } else {
+            throw patchErr;
+          }
+        }
+      } else {
+        const created = await registerGcpStartup({
+          company_name: updatedCompany.name,
+          registration_number: updatedCompany.regNumber,
+          primary_jurisdiction: primaryCode,
+          target_jurisdictions: ['IN', 'SG', 'US', 'EU'].filter((j) => j !== primaryCode),
+          entity_type: 'Private Limited',
+          corporate_metrics: syncMetrics,
+        });
+        updatedCompany = await db.company.update({
+          where: { id: updatedCompany.id },
+          data: { gcpStartupId: created.id },
+        });
+      }
+    } catch (syncErr: any) {
+      console.warn('FastAPI profile sync failed (backend offline):', syncErr?.message);
+    }
 
     // Write audit log entry
     await db.auditLog.create({

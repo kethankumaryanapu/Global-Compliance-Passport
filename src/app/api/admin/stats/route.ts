@@ -12,26 +12,27 @@ export async function GET() {
     const payload = await verifyToken(token);
     if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
 
-    // Query counters
     const totalCompanies = await db.company.count();
-    const verifiedCompanies = await db.company.count({
-      where: { complianceScore: { gte: 80 } },
-    });
-    const totalInstitutions = await db.institution.count();
     const passportsIssued = await db.compliancePassport.count({
-      where: { status: 'TRUSTED' },
+      where: { status: 'VERIFIED' },
     });
+    const verifiedCompanies = passportsIssued;
+    const totalInstitutions = await db.institution.count();
 
     const documents = await db.document.findMany();
-    const pendingVerification = documents.filter((d) => d.status === 'UPLOADED' || d.status === 'PROCESSING').length;
-    const rejectedDocuments = documents.filter((d) => d.status === 'REJECTED').length;
+    const pendingDocsList = documents.filter(
+      (d) => d.status === 'PENDING_ADMIN_REVIEW' || d.status === 'UPLOADED' || d.status === 'PROCESSING'
+    );
+    const pendingVerification = pendingDocsList.length;
+    const pendingStartupsCount = new Set(pendingDocsList.map((d) => d.companyId)).size;
+    const rejectedDocuments = documents.filter(
+      (d) => d.status === 'REJECTED' || d.status === 'AUTO_REJECTED'
+    ).length;
 
-    // Daily upload metrics
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const uploadedToday = documents.filter((d) => new Date(d.createdAt) >= startOfToday).length;
 
-    // Expiring files checklist
     const now = new Date();
     const ninetyDays = new Date();
     ninetyDays.setDate(now.getDate() + 90);
@@ -39,14 +40,6 @@ export async function GET() {
       (d) => d.expiryDate && new Date(d.expiryDate) > now && new Date(d.expiryDate) <= ninetyDays
     ).length;
 
-    // Compliance score aggregates
-    const companies = await db.company.findMany({ select: { complianceScore: true } });
-    const avgComplianceScore =
-      companies.length > 0
-        ? Math.round(companies.reduce((sum, c) => sum + c.complianceScore, 0) / companies.length)
-        : 0;
-
-    // Server health details
     const health = {
       server: 'Healthy',
       database: 'Connected / Latency 2ms',
@@ -57,7 +50,6 @@ export async function GET() {
       avgResponseTime: '92ms',
     };
 
-    // Group types distribution
     const docTypes = documents.reduce((acc: any, doc) => {
       acc[doc.type] = (acc[doc.type] || 0) + 1;
       return acc;
@@ -72,13 +64,12 @@ export async function GET() {
         totalCompanies,
         verifiedCompanies,
         pendingVerification,
+        pendingStartupsCount,
         rejectedDocuments,
         totalInstitutions,
         passportsIssued,
         uploadedToday,
         expiringSoon,
-        avgComplianceScore,
-        avgAiConfidence: 94.8,
       },
       health,
       charts: {

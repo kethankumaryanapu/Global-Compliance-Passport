@@ -1,0 +1,121 @@
+import fs from 'fs';
+import path from 'path';
+
+export const STORAGE_UPLOADS_ROOT = path.resolve(process.cwd(), 'storage', 'uploads');
+export const LEGACY_UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
+
+const EXT_TO_MIME: Record<string, string> = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.bmp': 'image/bmp',
+  '.pdf': 'application/pdf',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+export function sanitizeUploadFilename(filename: string): string {
+  const base = path.basename(filename || 'document').trim() || 'document';
+  return base.replace(/[^a-zA-Z0-9._-]/g, '_');
+}
+
+export function inferMimeType(filename: string, providedMime?: string | null): string {
+  const ext = path.extname(filename || '').toLowerCase();
+  if (ext && EXT_TO_MIME[ext]) {
+    return EXT_TO_MIME[ext];
+  }
+  const cleanProvided = (providedMime || '').trim().toLowerCase();
+  if (cleanProvided && cleanProvided !== 'application/octet-stream') {
+    return cleanProvided;
+  }
+  return 'application/octet-stream';
+}
+
+function isWithinDirectory(candidate: string, allowedRoot: string): boolean {
+  const resolvedCandidate = path.resolve(candidate);
+  const resolvedRoot = path.resolve(allowedRoot);
+  return (
+    resolvedCandidate === resolvedRoot ||
+    resolvedCandidate.startsWith(resolvedRoot + path.sep)
+  );
+}
+
+export async function saveOriginalDocumentFile(
+  companyId: string,
+  documentId: string,
+  filename: string,
+  buffer: Buffer
+): Promise<{ relativePath: string; absolutePath: string }> {
+  const safeCompany = sanitizeUploadFilename(companyId);
+  const safeName = sanitizeUploadFilename(filename);
+  const targetDir = path.join(STORAGE_UPLOADS_ROOT, safeCompany);
+  await fs.promises.mkdir(targetDir, { recursive: true });
+
+  const fileNameOnDisk = `${documentId}_${safeName}`;
+  const absolutePath = path.join(targetDir, fileNameOnDisk);
+  await fs.promises.writeFile(absolutePath, buffer);
+
+  const relativePath = path.posix.join('storage', 'uploads', safeCompany, fileNameOnDisk);
+  return { relativePath, absolutePath };
+}
+
+export function resolveDocumentDiskPath(doc: {
+  filePath?: string | null;
+  url?: string | null;
+  ocrData?: string | null;
+}): string | null {
+  const candidates: Array<{ abs: string; root: string }> = [];
+
+  if (doc.filePath) {
+    candidates.push({
+      abs: path.resolve(process.cwd(), doc.filePath),
+      root: STORAGE_UPLOADS_ROOT,
+    });
+  }
+
+  if (doc.ocrData) {
+    try {
+      const parsed = JSON.parse(doc.ocrData);
+      if (parsed?.storagePath) {
+        candidates.push({
+          abs: path.resolve(process.cwd(), String(parsed.storagePath)),
+          root: STORAGE_UPLOADS_ROOT,
+        });
+      }
+    } catch {
+      // Ignore invalid ocrData JSON
+    }
+  }
+
+  if (doc.url && doc.url.startsWith('/uploads/')) {
+    const relFromUploads = doc.url.slice('/uploads/'.length);
+    candidates.push({
+      abs: path.resolve(LEGACY_UPLOADS_ROOT, relFromUploads),
+      root: LEGACY_UPLOADS_ROOT,
+    });
+  }
+
+  for (const cand of candidates) {
+    if (isWithinDirectory(cand.abs, cand.root) && fs.existsSync(cand.abs)) {
+      return cand.abs;
+    }
+  }
+
+  return null;
+}
+
+export async function removeDocumentDiskFile(doc: {
+  filePath?: string | null;
+  url?: string | null;
+  ocrData?: string | null;
+}): Promise<void> {
+  const target = resolveDocumentDiskPath(doc);
+  if (target) {
+    try {
+      await fs.promises.unlink(target);
+    } catch {
+      // Ignore non-critical cleanup failure
+    }
+  }
+}

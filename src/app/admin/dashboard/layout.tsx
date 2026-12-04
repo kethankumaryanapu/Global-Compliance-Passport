@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AppContext';
-import AdminSidebar from '@/components/admin/AdminSidebar';
+import Sidebar from '@/components/Sidebar';
 import { Loader2 } from 'lucide-react';
 
 export default function AdminDashboardLayout({
@@ -27,20 +27,22 @@ export default function AdminDashboardLayout({
 
   if (loading || !authorized) {
     return (
-      <div className="flex h-screen items-center justify-center bg-background">
-        <Loader2 className="h-8 w-8 text-primary animate-spin" />
+      <div className="flex h-screen items-center justify-center bg-[#070913] radial-glow">
+        <Loader2 className="h-8 w-8 text-indigo-400 animate-spin" />
       </div>
     );
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
-      {/* Standalone Admin Sidebar */}
-      <Suspense fallback={<div className="w-64 bg-card/60 dark:bg-zinc-950/60 border-r border-border/40 h-screen shrink-0" />}>
-        <AdminSidebar />
+    <div className="flex h-screen overflow-hidden bg-[#070913]">
+      <Suspense
+        fallback={
+          <div className="w-[272px] bg-[#070913]/95 border-r border-indigo-400/15 h-screen shrink-0" />
+        }
+      >
+        <Sidebar />
       </Suspense>
 
-      {/* Content wrapper */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
         {children}
       </div>

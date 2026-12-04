@@ -13,7 +13,8 @@ export interface AuthUser {
   role: UserRole;
   companyId?: string | null;
   companyName?: string | null;
-  complianceScore?: number | null;
+  regNumber?: string | null;
+  passportStatus?: string | null;
   institutionId?: string | null;
 }
 
@@ -61,18 +62,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Notifications state
   const [notifications, setNotifications] = useState<SystemNotification[]>([]);
 
-  // Toggle Theme
+  // Force dark theme across the app now that manual light/dark switching is removed
   const toggleTheme = () => {
-    const nextTheme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(nextTheme);
-    localStorage.setItem('theme', nextTheme);
+    setTheme('dark');
+    localStorage.setItem('theme', 'dark');
   };
 
-  // Sync class name for theme
+  // Ensure dark class is active cleanly on mount (clearing any stale 'light' choice)
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') as 'dark' | 'light';
-    const activeTheme = savedTheme || 'dark';
-    setTheme(activeTheme);
+    setTheme('dark');
+    localStorage.setItem('theme', 'dark');
   }, []);
 
   useEffect(() => {
@@ -154,7 +153,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     
     // Redirect based on role
     if (userData.role === 'STARTUP') router.push('/startup');
-    else if (userData.role === 'ADMIN') router.push('/admin');
+    else if (userData.role === 'ADMIN') router.push('/admin/dashboard');
     else if (userData.role === 'INSTITUTION') router.push('/institution');
   };
 

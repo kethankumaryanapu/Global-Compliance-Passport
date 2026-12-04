@@ -86,7 +86,7 @@ export default function StartupNotifications() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div className="space-y-1">
           <h1 className="text-3xl font-extrabold tracking-tight">Notifications Center</h1>
-          <p className="text-xs text-muted-foreground font-medium">
+          <p className="text-sm text-muted-foreground font-medium">
             Monitor real-time updates from administrative verifiers and financial institutions
           </p>
         </div>
@@ -95,7 +95,7 @@ export default function StartupNotifications() {
           <button
             onClick={handleMarkAllRead}
             disabled={unreadCount === 0}
-            className="inline-flex items-center justify-center px-3.5 h-8 text-xs font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-all border border-border/40 disabled:opacity-50 disabled:pointer-events-none"
+            className="inline-flex items-center justify-center px-3.5 h-9 text-sm font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-all border border-border/40 disabled:opacity-50 disabled:pointer-events-none"
           >
             <Check className="h-3.5 w-3.5 mr-1" />
             Mark all read
@@ -103,7 +103,7 @@ export default function StartupNotifications() {
           <button
             onClick={clearAllNotifications}
             disabled={notifications.length === 0}
-            className="inline-flex items-center justify-center px-3.5 h-8 text-xs font-bold text-rose-400 hover:bg-rose-500/10 rounded-xl transition-all border border-rose-500/10 disabled:opacity-50 disabled:pointer-events-none"
+            className="inline-flex items-center justify-center px-3.5 h-9 text-sm font-bold text-rose-400 hover:bg-rose-500/10 rounded-xl transition-all border border-rose-500/10 disabled:opacity-50 disabled:pointer-events-none"
           >
             <Trash2 className="h-3.5 w-3.5 mr-1" />
             Clear all
@@ -116,7 +116,7 @@ export default function StartupNotifications() {
         <div className="flex border-b border-border/20 pb-4 mb-6 space-x-2">
           <button
             onClick={() => setFilter('all')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-1.5 rounded-xl text-sm font-bold transition-all ${
               filter === 'all'
                 ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
                 : 'text-muted-foreground hover:text-foreground'
@@ -126,7 +126,7 @@ export default function StartupNotifications() {
           </button>
           <button
             onClick={() => setFilter('unread')}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-1.5 rounded-xl text-sm font-bold transition-all ${
               filter === 'unread'
                 ? 'bg-primary text-primary-foreground shadow-sm shadow-primary/20'
                 : 'text-muted-foreground hover:text-foreground'
@@ -140,8 +140,8 @@ export default function StartupNotifications() {
           <div className="text-center py-20 text-muted-foreground space-y-3">
             <Bell className="h-12 w-12 mx-auto text-muted-foreground/30 animate-pulse" />
             <div>
-              <p className="text-sm font-semibold">No notifications</p>
-              <p className="text-xs mt-1">
+              <p className="text-base font-semibold">No notifications</p>
+              <p className="text-sm mt-1">
                 {filter === 'unread' ? "You don't have any unread compliance alerts" : "You haven't received any notification logs yet"}
               </p>
             </div>
@@ -164,12 +164,12 @@ export default function StartupNotifications() {
 
                 <div className="flex-1 min-w-0 space-y-1">
                   <div className="flex items-center justify-between gap-2">
-                    <h4 className="text-xs font-bold text-foreground">{notif.title}</h4>
-                    <span className="text-[9px] text-zinc-500 font-semibold shrink-0">
+                    <h4 className="text-sm font-bold text-foreground">{notif.title}</h4>
+                    <span className="text-xs text-zinc-500 font-semibold shrink-0">
                       {new Date(notif.createdAt).toLocaleString()}
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground leading-relaxed">{notif.message}</p>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{notif.message}</p>
                 </div>
 
                 {!notif.read && (

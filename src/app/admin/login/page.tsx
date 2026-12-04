@@ -54,13 +54,13 @@ export default function AdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background relative radial-glow px-4 md:px-6">
+    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 md:px-6 relative overflow-hidden">
       {/* Background decorations */}
-      <div className="absolute top-10 left-10 h-32 w-32 bg-indigo-500/10 rounded-full blur-3xl" />
-      <div className="absolute bottom-10 right-10 h-32 w-32 bg-purple-500/10 rounded-full blur-3xl" />
+      <div className="absolute top-10 left-10 h-40 w-40 bg-indigo-500/15 rounded-full blur-3xl pointer-events-none" />
+      <div className="absolute bottom-10 right-10 h-40 w-40 bg-emerald-500/10 rounded-full blur-3xl pointer-events-none" />
 
       {/* Main card */}
-      <div className="w-full max-w-md bg-card/45 border border-border/40 rounded-3xl p-6 md:p-8 space-y-6 shadow-2xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-300">
+      <div className="w-full max-w-md glass-card rounded-3xl p-6 md:p-8 space-y-6 shadow-2xl animate-in fade-in zoom-in-95 duration-300 relative">
         {/* Brand Header */}
         <div className="text-center space-y-2">
           <div className="inline-flex bg-primary/20 p-2.5 rounded-2xl border border-primary/30 mx-auto text-primary">
@@ -68,7 +68,7 @@ export default function AdminLoginPage() {
           </div>
           <div className="space-y-1">
             <h1 className="text-xl font-bold tracking-tight text-foreground">Global Compliance Passport</h1>
-            <span className="text-[10px] text-primary uppercase font-bold tracking-wider flex items-center justify-center">
+            <span className="text-xs text-primary uppercase font-bold tracking-wider flex items-center justify-center">
               <Sparkles className="h-3 w-3 mr-1" />
               Trusted Authority Console
             </span>
@@ -77,32 +77,32 @@ export default function AdminLoginPage() {
 
         {/* Title */}
         <div className="space-y-1 text-center">
-          <h2 className="text-sm font-semibold text-muted-foreground">Welcome Back</h2>
-          <p className="text-[11px] text-zinc-500">Sign in to review credentials and manage platform trust</p>
+          <h2 className="text-base font-semibold text-muted-foreground">Welcome Back</h2>
+          <p className="text-[13px] text-zinc-500">Sign in to review credentials and manage platform trust</p>
         </div>
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="space-y-4 text-sm">
           {/* Email */}
           <div className="space-y-1">
-            <label className="block text-[10px] text-zinc-500 uppercase font-semibold">Email address</label>
-            <div className="flex bg-zinc-950/40 border border-border rounded-xl px-3 py-2.5 items-center gap-2.5 focus-within:border-primary transition-all">
+            <label className="block text-xs text-zinc-500 uppercase font-semibold">Email address</label>
+            <div className="flex bg-[#070a17]/80 border border-indigo-400/20 rounded-xl px-3 py-2.5 items-center gap-2.5 focus-within:border-indigo-400 transition-all">
               <Mail className="h-4 w-4 text-zinc-500 shrink-0" />
               <input
                 type="email"
                 required
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="admin@gcp.com"
-                className="bg-transparent outline-none text-foreground w-full text-xs"
+                placeholder="admin@gmail.com"
+                className="bg-transparent outline-none text-foreground w-full text-sm"
               />
             </div>
           </div>
 
           {/* Password */}
           <div className="space-y-1">
-            <label className="block text-[10px] text-zinc-500 uppercase font-semibold">Security Password</label>
-            <div className="flex bg-zinc-950/40 border border-border rounded-xl px-3 py-2.5 items-center gap-2.5 focus-within:border-primary transition-all">
+            <label className="block text-xs text-zinc-500 uppercase font-semibold">Security Password</label>
+            <div className="flex bg-[#070a17]/80 border border-indigo-400/20 rounded-xl px-3 py-2.5 items-center gap-2.5 focus-within:border-indigo-400 transition-all">
               <Lock className="h-4 w-4 text-zinc-500 shrink-0" />
               <input
                 type={showPassword ? 'text' : 'password'}
@@ -110,7 +110,7 @@ export default function AdminLoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••"
-                className="bg-transparent outline-none text-foreground w-full text-xs"
+                className="bg-transparent outline-none text-foreground w-full text-sm"
               />
               <button
                 type="button"
@@ -123,7 +123,7 @@ export default function AdminLoginPage() {
           </div>
 
           {/* Controls */}
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-[13px]">
             <label className="flex items-center space-x-2 text-zinc-400 cursor-pointer">
               <input
                 type="checkbox"
@@ -146,7 +146,7 @@ export default function AdminLoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full inline-flex items-center justify-center px-4 h-11 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-md shadow-primary/10 disabled:opacity-50"
+            className="w-full inline-flex items-center justify-center px-4 h-11 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-md shadow-primary/10 disabled:opacity-50"
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -157,10 +157,12 @@ export default function AdminLoginPage() {
         </form>
 
         {/* Demo Notice */}
-        <div className="bg-primary/5 border border-primary/20 p-3 rounded-2xl text-[10px] text-center text-zinc-400 space-y-1">
+        <div className="bg-primary/5 border border-primary/20 p-3 rounded-2xl text-xs text-center text-zinc-400 space-y-1">
           <p className="font-bold text-primary">Demo Admin Credentials</p>
-          <p>Email: <span className="text-foreground font-mono">admin@gcp.com</span></p>
-          <p>Password: <span className="text-foreground font-mono">admin123</span></p>
+          <p>
+            Email: <span className="text-foreground font-mono">admin@gmail.com</span>
+          </p>
+          <p>Password: <span className="text-foreground font-mono">admin@45</span></p>
         </div>
       </div>
     </div>

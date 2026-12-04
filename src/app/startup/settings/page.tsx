@@ -85,7 +85,7 @@ export default function StartupSettings() {
       {/* Title */}
       <div className="space-y-1">
         <h1 className="text-3xl font-extrabold tracking-tight">Portal Settings</h1>
-        <p className="text-xs text-muted-foreground font-medium">
+        <p className="text-sm text-muted-foreground font-medium">
           Manage security parameters, notification triggers, theme settings, and developer API keys
         </p>
       </div>
@@ -97,7 +97,7 @@ export default function StartupSettings() {
             onSubmit={handleSaveNotifications}
             className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4"
           >
-            <h3 className="text-sm font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
+            <h3 className="text-base font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
               <Bell className="h-4.5 w-4.5 mr-2 text-primary" />
               Compliance Alert Preferences
             </h3>
@@ -105,8 +105,8 @@ export default function StartupSettings() {
             <div className="space-y-4">
               <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-900/10 border border-border/10">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-foreground">Email Notifications</p>
-                  <p className="text-[10px] text-muted-foreground">Receive real-time email alerts for document verifications and access requests.</p>
+                  <p className="text-sm font-bold text-foreground">Email Notifications</p>
+                  <p className="text-xs text-muted-foreground">Receive real-time email alerts for document verifications and access requests.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -118,8 +118,8 @@ export default function StartupSettings() {
 
               <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-900/10 border border-border/10">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-foreground">Push Alerts</p>
-                  <p className="text-[10px] text-muted-foreground">Enable in-app alerts and notifications in your browser tab.</p>
+                  <p className="text-sm font-bold text-foreground">Push Alerts</p>
+                  <p className="text-xs text-muted-foreground">Enable in-app alerts and notifications in your browser tab.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -131,8 +131,8 @@ export default function StartupSettings() {
 
               <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-900/10 border border-border/10">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-foreground">Weekly Digest Summary</p>
-                  <p className="text-[10px] text-muted-foreground">Receive a weekly summary report of your passport score, expiring files, and bank access logs.</p>
+                  <p className="text-sm font-bold text-foreground">Weekly Digest Summary</p>
+                  <p className="text-xs text-muted-foreground">Receive a weekly summary report of your passport score, expiring files, and bank access logs.</p>
                 </div>
                 <input
                   type="checkbox"
@@ -145,7 +145,7 @@ export default function StartupSettings() {
 
             <button
               type="submit"
-              className="inline-flex items-center px-4 py-2 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
+              className="inline-flex items-center px-4 py-2 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
             >
               Update Notification Settings
             </button>
@@ -153,7 +153,7 @@ export default function StartupSettings() {
 
           {/* API developer keys */}
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
-            <h3 className="text-sm font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
+            <h3 className="text-base font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
               <Code className="h-4.5 w-4.5 mr-2 text-primary" />
               Developer API Access Keys
             </h3>
@@ -165,11 +165,11 @@ export default function StartupSettings() {
                 value={newKeyName}
                 onChange={(e) => setNewKeyName(e.target.value)}
                 placeholder="Enter description name (e.g. Production Key)..."
-                className="flex-1 text-xs rounded-xl border border-border bg-zinc-950/40 px-3.5 py-2 outline-none focus:border-primary text-foreground font-semibold"
+                className="flex-1 text-sm rounded-xl border border-border bg-zinc-950/40 px-3.5 py-2 outline-none focus:border-primary text-foreground font-semibold"
               />
               <button
                 type="submit"
-                className="inline-flex items-center px-3.5 py-2 text-xs font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-colors border border-border/40"
+                className="inline-flex items-center px-3.5 py-2 text-sm font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-colors border border-border/40"
               >
                 Generate Key
               </button>
@@ -182,8 +182,8 @@ export default function StartupSettings() {
                   className="flex items-center justify-between p-3.5 rounded-2xl bg-zinc-900/20 border border-border/20"
                 >
                   <div className="space-y-1 min-w-0 pr-4">
-                    <p className="text-xs font-bold text-foreground">{key.name}</p>
-                    <p className="text-[10px] font-mono text-zinc-400 select-all truncate">{key.key}</p>
+                    <p className="text-sm font-bold text-foreground">{key.name}</p>
+                    <p className="text-xs font-mono text-zinc-400 select-all truncate">{key.key}</p>
                     <span className="text-[8px] text-zinc-500 font-semibold">Created: {key.created}</span>
                   </div>
                   <div className="flex items-center space-x-2 shrink-0">
@@ -215,14 +215,14 @@ export default function StartupSettings() {
             onSubmit={handleChangePassword}
             className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4"
           >
-            <h3 className="text-sm font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
+            <h3 className="text-base font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
               <Key className="h-4.5 w-4.5 mr-2 text-primary" />
               Update Account Password
             </h3>
 
             <div className="space-y-3.5">
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                <label className="block text-sm font-semibold text-muted-foreground uppercase">
                   Current Password
                 </label>
                 <div className="relative">
@@ -232,7 +232,7 @@ export default function StartupSettings() {
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="••••••••••••"
-                    className="w-full text-xs rounded-xl border border-border bg-card p-2.5 pr-10 outline-none focus:border-primary text-foreground font-semibold"
+                    className="w-full text-sm rounded-xl border border-border bg-card p-2.5 pr-10 outline-none focus:border-primary text-foreground font-semibold"
                   />
                   <button
                     type="button"
@@ -245,7 +245,7 @@ export default function StartupSettings() {
               </div>
 
               <div className="space-y-1.5">
-                <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                <label className="block text-sm font-semibold text-muted-foreground uppercase">
                   New Password
                 </label>
                 <input
@@ -254,14 +254,14 @@ export default function StartupSettings() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="••••••••••••"
-                  className="w-full text-xs rounded-xl border border-border bg-card p-2.5 outline-none focus:border-primary text-foreground font-semibold"
+                  className="w-full text-sm rounded-xl border border-border bg-card p-2.5 outline-none focus:border-primary text-foreground font-semibold"
                 />
               </div>
             </div>
 
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center px-4 h-10 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
+              className="w-full inline-flex items-center justify-center px-4 h-10 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm"
             >
               Update Password
             </button>
@@ -269,12 +269,12 @@ export default function StartupSettings() {
 
           {/* Theme Display Preference */}
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
-            <h3 className="text-sm font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
+            <h3 className="text-base font-bold border-b border-border/40 pb-2 flex items-center text-foreground">
               <Sun className="h-4.5 w-4.5 mr-2 text-primary" />
               Aesthetic Theme Preference
             </h3>
 
-            <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-900/10 border border-border/10 text-xs text-muted-foreground font-semibold">
+            <div className="flex items-center justify-between p-3 rounded-2xl bg-zinc-900/10 border border-border/10 text-sm text-muted-foreground font-semibold">
               <span>Active Theme Mode: {theme.toUpperCase()}</span>
               <button
                 onClick={toggleTheme}

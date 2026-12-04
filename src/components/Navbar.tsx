@@ -1,14 +1,39 @@
 'use client';
 
 import Link from 'next/link';
-import { useAuth, useTheme } from '@/context/AppContext';
-import { Sun, Moon, Shield, ArrowRight, Menu, X } from 'lucide-react';
-import { useState } from 'react';
+import { useAuth } from '@/context/AppContext';
+import { Shield, ArrowRight, Menu, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
-export default function Navbar() {
+export default function Navbar({
+  surfaceClassName = 'glass border-b border-border/40',
+}: {
+  surfaceClassName?: string;
+} = {}) {
   const { user } = useAuth();
-  const { theme, toggleTheme } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [backendStatus, setBackendStatus] = useState<'checking' | 'connected' | 'offline'>('checking');
+
+  useEffect(() => {
+    let active = true;
+    const pingHealth = async () => {
+      try {
+        const res = await fetch('/api/gcp/health', { cache: 'no-store' });
+        if (!active) return;
+        setBackendStatus(res.ok ? 'connected' : 'offline');
+      } catch {
+        if (!active) return;
+        setBackendStatus('offline');
+      }
+    };
+
+    pingHealth();
+    const timer = setInterval(pingHealth, 30000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
 
   // Determine dashboard URL based on user role
   const getDashboardUrl = () => {
@@ -19,7 +44,7 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="sticky top-0 z-50 glass border-b border-border/40 backdrop-blur-md">
+    <nav className={`sticky top-0 z-50 ${surfaceClassName} backdrop-blur-md`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
@@ -54,15 +79,36 @@ export default function Navbar() {
           </div>
 
           {/* Right Action Items */}
-          <div className="hidden md:flex items-center space-x-4">
-            {/* Theme Toggle */}
-            <button
-              onClick={toggleTheme}
-              className="p-2 text-muted-foreground hover:text-foreground hover:bg-neutral-800/40 light:hover:bg-neutral-200/50 rounded-lg transition-all"
-              aria-label="Toggle Theme"
+          <div className="hidden md:flex items-center space-x-3">
+            {/* Live FastAPI Crypto Core Status Pill */}
+            <div
+              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full text-[11px] font-semibold backdrop-blur-md border transition-colors ${
+                backendStatus === 'connected'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                  : backendStatus === 'offline'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+                  : 'bg-zinc-500/10 border-border/50 text-muted-foreground'
+              }`}
+              title="Live connectivity status to FastAPI microservice (port 8000)"
             >
-              {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-            </button>
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  backendStatus === 'connected'
+                    ? 'bg-emerald-400 animate-pulse'
+                    : backendStatus === 'offline'
+                    ? 'bg-rose-400'
+                    : 'bg-zinc-400 animate-pulse'
+                }`}
+              />
+              <span>
+                FastAPI Crypto Core:{' '}
+                {backendStatus === 'connected'
+                  ? 'Connected'
+                  : backendStatus === 'offline'
+                  ? 'Offline'
+                  : 'Checking...'}
+              </span>
+            </div>
 
             {user ? (
               <Link
@@ -93,12 +139,6 @@ export default function Navbar() {
           {/* Mobile menu button */}
           <div className="md:hidden flex items-center space-x-2">
             <button
-              onClick={toggleTheme}
-              className="p-2 text-muted-foreground hover:text-foreground rounded-lg"
-            >
-              {theme === 'dark' ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
-            </button>
-            <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className="p-2 text-muted-foreground hover:text-foreground rounded-lg"
             >
@@ -108,9 +148,25 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Menu */}
+          {/* Mobile Menu */}
       {mobileMenuOpen && (
         <div className="md:hidden glass border-b border-border/40 px-4 pt-2 pb-4 space-y-1">
+          <div
+            className={`mx-3 my-2 inline-flex items-center gap-2 px-3 py-1 rounded-full text-[11px] font-semibold border ${
+              backendStatus === 'connected'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                : 'bg-rose-500/10 border-rose-500/30 text-rose-400'
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                backendStatus === 'connected' ? 'bg-emerald-400' : 'bg-rose-400'
+              }`}
+            />
+            <span>
+              FastAPI Crypto Core: {backendStatus === 'connected' ? 'Connected' : 'Offline'}
+            </span>
+          </div>
           <a
             href="#features"
             onClick={() => setMobileMenuOpen(false)}

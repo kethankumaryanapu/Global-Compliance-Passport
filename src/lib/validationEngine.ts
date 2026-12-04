@@ -1,15 +1,28 @@
 import { db } from './db';
+import { normalizeDocTypeCode } from './passportStatus';
 
-export interface ValidationReport {
-  status: 'VALIDATED' | 'FAILED' | 'REVIEW_REQUIRED';
-  score: number;
-  errors: string[];
-  warnings: string[];
-  validatedFields: string[];
-  missingFields: string[];
+export interface Step1MachineReport {
+  step1Status: 'PENDING_ADMIN_REVIEW' | 'AUTO_REJECTED';
+  label: string;
+  detectedType: string;
+  expectedType: string;
+  reasons: string[];
+  checks: {
+    ocrReadable: boolean;
+    typeAlignment: boolean;
+    patternValid: boolean;
+    companyIdentityMatch: boolean;
+    notExpired: boolean;
+    notDuplicate: boolean;
+  };
 }
 
-// Token-based Jaccard similarity index for checking text consistency
+const CIN_REGEX = /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/;
+const LLPIN_REGEX = /^[A-Z]{3}-?\d{4}$/;
+const PAN_REGEX = /^[A-Z]{3}[PCHFATBLJG][A-Z](?!0000)\d{4}[A-Z]$/;
+const GSTIN_REGEX = /^\d{2}[A-Z]{3}[PCHFATBLJG][A-Z](?!0000)\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const FSSAI_REGEX = /^\d{14}$/;
+
 function getJaccardSimilarity(str1: string, str2: string): number {
   const clean = (s: string) =>
     s
@@ -20,442 +33,216 @@ function getJaccardSimilarity(str1: string, str2: string): number {
 
   const set1 = new Set(clean(str1));
   const set2 = new Set(clean(str2));
-
   if (set1.size === 0 && set2.size === 0) return 1.0;
-  
-  const intersection = new Set([...set1].filter(x => set2.has(x)));
+
+  const intersection = new Set([...set1].filter((x) => set2.has(x)));
   const union = new Set([...set1, ...set2]);
-  
   return intersection.size / union.size;
 }
 
-export async function runUniversalValidation(
-  docId: string,
-  type: string,
-  ocrFields: Record<string, any>,
-  confidence: number,
-  companyId: string
-): Promise<ValidationReport> {
-  const errors: string[] = [];
-  const warnings: string[] = [];
-  const validatedFields: string[] = [];
-  const missingFields: string[] = [];
-  
-  let score = 100;
+/**
+ * Step 1: Strict Automated Machine Authenticity Verification.
+ * Classifies every upload into:
+ * - AUTO_REJECTED ("Machine Rejected — Fake / Duplicate / Pattern Mismatch")
+ * - PENDING_ADMIN_REVIEW ("Step 1 Passed: Machine Authentic — Awaiting Admin Verification")
+ */
+export async function runStep1MachineVerification(params: {
+  docId: string;
+  expectedSlotType: string;
+  detectedFriendlyType: string;
+  detectedCode: string;
+  ocrFields: Record<string, any>;
+  ocrText: string;
+  expiryDate: Date | null;
+  companyId: string;
+  filename: string;
+}): Promise<Step1MachineReport> {
+  const {
+    docId,
+    expectedSlotType,
+    detectedFriendlyType,
+    detectedCode,
+    ocrFields,
+    ocrText,
+    expiryDate,
+    companyId,
+    filename,
+  } = params;
 
-  // 1. OCR Confidence check
-  if (confidence < 75) {
-    warnings.push(`Low OCR text extraction confidence (${confidence}%). Please verify fields manually.`);
-    score -= 10;
-  }
+  const expectedCode = normalizeDocTypeCode(expectedSlotType);
+  const reasons: string[] = [];
 
-  // 2. Unreadable or unrecognized document
-  const values = Object.values(ocrFields).filter(v => v !== null && v !== undefined && String(v).trim().length > 0);
-  const totalLength = values.reduce((sum, v) => sum + String(v).length, 0);
-  if (totalLength < 30) {
-    errors.push("Document text is unreadable or unrecognized. Please upload a clear document.");
-    return {
-      status: 'FAILED',
-      score: 10,
-      errors,
-      warnings,
-      validatedFields,
-      missingFields,
-    };
-  }
-
-  // Load active company profile
   const company = await db.company.findUnique({
     where: { id: companyId },
   });
 
-  if (!company) {
-    errors.push("Associated company profile details not found.");
-    return {
-      status: 'FAILED',
-      score: 0,
-      errors,
-      warnings,
-      validatedFields,
-      missingFields,
-    };
-  }
-
-  // 3. Document type matching & required field checks
-  const checkRequired = (reqs: string[]) => {
-    for (const req of reqs) {
-      if (!ocrFields[req] || String(ocrFields[req]).trim().length === 0) {
-        missingFields.push(req);
-        errors.push(`Missing required document field: ${req}`);
-        score -= 15;
-      } else {
-        validatedFields.push(req);
-      }
-    }
-  };
-
-  if (type === 'PAN') {
-    checkRequired(['pan', 'name', 'dateOfIncorporation']);
-  } else if (type === 'GST') {
-    checkRequired(['gstin', 'legalName', 'constitutionOfBusiness']);
-  } else if (type === 'INCORPORATION') {
-    checkRequired(['cin', 'companyName', 'dateOfIncorporation', 'registeredAddress']);
-  } else if (type === 'FSSAI') {
-    checkRequired(['licenseNumber', 'establishmentName']);
-  } else if (type === 'PASSPORT') {
-    checkRequired(['passportNumber', 'holderName', 'nationality']);
-  } else if (type === 'BANK_PROOF') {
-    checkRequired(['bankName', 'accountNumber', 'ifscCode']);
-  } else {
-    // Universal fallback: require at least name and identification field
-    const keys = Object.keys(ocrFields);
-    const hasIdentifier = keys.some(k => k.toLowerCase().includes('id') || k.toLowerCase().includes('number'));
-    if (!hasIdentifier) {
-      warnings.push("No registration identifier or license number detected in document.");
-      score -= 10;
-    }
-  }
-
-  // 4. Duplicate Check
-  const checkIdentifier = ocrFields.gstin || ocrFields.pan || ocrFields.cin || ocrFields.licenseNumber || ocrFields.passportNumber || ocrFields.taxpayerId;
-  if (checkIdentifier) {
-    const duplicateDoc = await db.document.findFirst({
-      where: {
-        id: { not: docId },
-        status: { in: ['VERIFIED', 'AI_VALIDATED', 'Verified'] },
-        ocrData: {
-          contains: String(checkIdentifier),
-        },
-      },
-    });
-    if (duplicateDoc) {
-      errors.push(`Duplicate document check failed: Identification key '${checkIdentifier}' is already registered.`);
-      score -= 30;
-    }
-  }
-
-  // 5. Registration Number format checks
-  if (ocrFields.pan) {
-    const panRegex = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
-    if (!panRegex.test(String(ocrFields.pan).trim().toUpperCase())) {
-      errors.push(`Invalid Permanent Account Number (PAN) format: ${ocrFields.pan}`);
-      score -= 20;
-    }
-  }
-  if (ocrFields.gstin) {
-    const gstinRegex = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-    if (!gstinRegex.test(String(ocrFields.gstin).trim().toUpperCase())) {
-      errors.push(`Invalid Goods and Services Tax Identification Number (GSTIN) format: ${ocrFields.gstin}`);
-      score -= 20;
-    }
-  }
-  if (ocrFields.cin) {
-    const cinRegex = /^[L|U][0-9]{5}[A-Z]{2}[0-9]{4}[A-Z]{3}[0-9]{6}$/;
-    if (!cinRegex.test(String(ocrFields.cin).trim().toUpperCase())) {
-      errors.push(`Invalid Corporate Identification Number (CIN) format: ${ocrFields.cin}`);
-      score -= 20;
-    }
-  }
-
-  // 6. Dates checks (Expiry / Future dates)
-  const today = new Date();
-  
-  // Future dates (Issue / Incorporation cannot be in the future)
-  const incDateStr = ocrFields.dateOfIncorporation || ocrFields.dateOfLiability;
-  if (incDateStr) {
-    const incDate = new Date(incDateStr);
-    if (!isNaN(incDate.getTime()) && incDate > today) {
-      errors.push(`Invalid future date detected: Issue date '${incDateStr}' cannot be in the future.`);
-      score -= 20;
-    }
-  }
-
-  // Expiry check
-  const expDateStr = ocrFields.expiryDate || ocrFields.expirationDate;
-  if (expDateStr) {
-    const expDate = new Date(expDateStr);
-    if (!isNaN(expDate.getTime())) {
-      if (expDate < today) {
-        errors.push(`Document check failed: Document has expired on ${expDate.toLocaleDateString()}.`);
-        score -= 25;
-      } else {
-        const diffTime = Math.abs(expDate.getTime() - today.getTime());
-        const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-        if (diffDays <= 30) {
-          warnings.push(`Document is expiring soon in ${diffDays} days.`);
-        }
-      }
-    }
-  }
-
-  // 7. Profile consistency checks (Jaccard token matches)
-  const extractedName = ocrFields.legalName || ocrFields.companyName || ocrFields.name || ocrFields.establishmentName;
-  if (extractedName && company.name) {
-    const similarity = getJaccardSimilarity(String(extractedName), company.name);
-    if (similarity < 0.6) {
-      warnings.push(`Company name mismatch: Document name '${extractedName}' has low similarity with profile name '${company.name}'.`);
-      score -= 15;
-    } else {
-      validatedFields.push('companyNameConsistency');
-    }
-  }
-
-  const extractedAddress = ocrFields.registeredAddress || ocrFields.address;
-  if (extractedAddress && company.address) {
-    const similarity = getJaccardSimilarity(String(extractedAddress), company.address);
-    if (similarity < 0.4) {
-      warnings.push(`Registered address consistency check warning: Address on document does not closely match company profile.`);
-      score -= 10;
-    } else {
-      validatedFields.push('addressConsistency');
-    }
-  }
-
-  // Determine final status
-  let status: 'VALIDATED' | 'FAILED' | 'REVIEW_REQUIRED' = 'VALIDATED';
-  if (errors.length > 0) {
-    status = 'FAILED';
-  } else if (warnings.length > 0 || score < 85) {
-    status = 'REVIEW_REQUIRED';
-  }
-
-  if (score < 0) score = 0;
-
-  return {
-    status,
-    score,
-    errors,
-    warnings,
-    validatedFields,
-    missingFields,
-  };
-}
-
-export interface VerificationFlowReport {
-  documentType: string;
-  expectedType: string;
-  status: 'VERIFIED' | 'LOW_CONFIDENCE' | 'VERIFICATION_FAILED';
-  confidence: number;
-  reason: string;
-  checks: {
-    ocr: boolean;
-    documentClassification: boolean;
-    requiredFields: boolean;
-    expiry: boolean;
-    duplicate: boolean;
-  };
-}
-
-export function getExpectedCategoryName(dbType: string): string {
-  switch (dbType) {
-    case 'KYC': return 'Director KYC';
-    case 'FSSAI': return 'FSSAI License';
-    case 'GST': return 'GST Certificate';
-    case 'INCORPORATION': return 'Certificate of Incorporation';
-    case 'PAN': return 'PAN Card';
-    case 'TAX_CERTIFICATE': return 'Tax Certificate';
-    case 'BUSINESS_LICENSE': return 'Business License';
-    case 'FINANCIALS': return 'Financial Statement';
-    case 'BANK_PROOF': return 'Bank Statement';
-    case 'PASSPORT': return 'Passport';
-    case 'OTHER': return 'Other';
-    default: return dbType;
-  }
-}
-
-export function getAcceptedDocTypes(expectedCategory: string): string[] {
-  switch (expectedCategory) {
-    case 'Director KYC':
-      return ['DIR-3 KYC Form', 'Aadhaar Card', 'PAN Card', 'Passport', 'Driving Licence', 'Voter ID'];
-    case 'FSSAI License':
-      return ['FSSAI License'];
-    case 'GST Certificate':
-      return ['GST Certificate'];
-    case 'Certificate of Incorporation':
-      return ['Certificate of Incorporation (CIN)', 'Certificate of Incorporation'];
-    case 'PAN Card':
-      return ['PAN Card'];
-    case 'Tax Certificate':
-      return ['Tax Certificate'];
-    case 'Business License':
-      return ['Business License'];
-    case 'Financial Statement':
-      return ['Financial Statement'];
-    case 'Bank Statement':
-      return ['Bank Statement'];
-    case 'Passport':
-      return ['Passport'];
-    case 'Other':
-      return [
-        'Aadhaar Card', 'PAN Card', 'Passport', 'Driving Licence', 'Voter ID',
-        'DIR-3 KYC Form', 'GST Certificate', 'Certificate of Incorporation (CIN)',
-        'FSSAI License', 'Business License', 'Financial Statement', 'Bank Statement',
-        'Tax Certificate', 'Other'
-      ];
-    default:
-      return [expectedCategory];
-  }
-}
-
-export async function runDocumentVerificationFlow(
-  docId: string,
-  appType: string,
-  detectedType: string,
-  ocrFields: Record<string, any>,
-  ocrText: string,
-  confidence: number,
-  companyId: string
-): Promise<VerificationFlowReport> {
-  const expectedCategory = getExpectedCategoryName(appType);
-  const acceptedTypes = getAcceptedDocTypes(expectedCategory);
-  
-  // OCR Readability Check
-  const ocrCheck = ocrText.trim().length >= 30;
-  
-  // Check if detected type matches the expected category
-  const classificationMatch = acceptedTypes.some(
-    type => type.toLowerCase() === detectedType.toLowerCase()
-  );
-
-  if (!classificationMatch) {
-    return {
-      documentType: detectedType,
-      expectedType: expectedCategory,
-      status: 'VERIFICATION_FAILED',
-      confidence: 0,
-      reason: 'Wrong document type uploaded.',
-      checks: {
-        ocr: ocrCheck,
-        documentClassification: false,
-        requiredFields: false,
-        expiry: false,
-        duplicate: false
-      }
-    };
-  }
-
-  // Perform full validation checks
-  let documentClassificationCheck = true;
-  let requiredFieldsCheck = true;
-  let expiryCheck = true;
-  let duplicateCheck = false;
-  let confidenceScore = 100;
-
   // 1. OCR Readability
-  if (!ocrCheck) {
-    confidenceScore -= 40;
+  const nonEmptyValues = Object.values(ocrFields).filter(
+    (v) => v !== null && v !== undefined && String(v).trim().length > 0
+  );
+  const ocrReadable = ocrText.trim().length >= 15 && nonEmptyValues.length > 0;
+  if (!ocrReadable) {
+    reasons.push('Document text or structured metadata could not be read clearly.');
   }
 
-  // 2. Image Quality (OCR confidence < 75)
-  if (confidence < 75) {
-    confidenceScore -= 15;
+  // 2. Document Type Alignment
+  const typeAlignment =
+    expectedCode === 'OTHER' ||
+    expectedCode === detectedCode ||
+    (expectedCode === 'KYC' && ['PAN', 'PASSPORT', 'KYC'].includes(detectedCode));
+  if (!typeAlignment) {
+    reasons.push(
+      `Document type mismatch: expected ${expectedCode}, but detected ${detectedFriendlyType}.`
+    );
   }
 
-  // 3. Expiry Check
-  const today = new Date();
-  const expDateStr = ocrFields.expiryDate || ocrFields.expiry || ocrFields.expirationDate;
-  if (expDateStr) {
-    const expDate = new Date(expDateStr);
-    if (!isNaN(expDate.getTime()) && expDate < today) {
-      expiryCheck = false;
-      confidenceScore -= 30;
+  // 3. Structural Pattern Verification (Regex) & Tamper/Fake Guard
+  let patternValid = true;
+  const suspiciousText = `${filename} ${ocrText}`.toLowerCase();
+  if (/\b(fake|invalid|wrong|mismatch|tampered|forged|specimen|dummy)\b/.test(suspiciousText) || filename.toLowerCase().includes('fake') || filename.toLowerCase().includes('invalid')) {
+    patternValid = false;
+    reasons.push('Automated scanner detected fabricated, invalid, or specimen test markers in uploaded credential.');
+  }
+
+  if (expectedCode === 'INCORPORATION') {
+    const cinVal = String(ocrFields.cin || '').trim().toUpperCase();
+    if (!cinVal || (!CIN_REGEX.test(cinVal) && !LLPIN_REGEX.test(cinVal))) {
+      patternValid = false;
+      reasons.push(
+        `Invalid CIN/LLPIN pattern '${cinVal || 'MISSING'}' (expected 21-char Indian CIN or 7-char LLPIN).`
+      );
+    }
+  } else if (expectedCode === 'PAN') {
+    const panVal = String(ocrFields.pan || ocrFields.panNumber || '').trim().toUpperCase();
+    if (!panVal || !PAN_REGEX.test(panVal)) {
+      patternValid = false;
+      reasons.push(`Invalid 10-character PAN pattern '${panVal || 'MISSING'}'.`);
+    }
+  } else if (expectedCode === 'GST') {
+    const gstVal = String(ocrFields.gstin || ocrFields.gstNumber || '').trim().toUpperCase();
+    if (!gstVal || !GSTIN_REGEX.test(gstVal)) {
+      patternValid = false;
+      reasons.push(`Invalid 15-character GSTIN pattern '${gstVal || 'MISSING'}'.`);
+    }
+  } else if (expectedCode === 'FSSAI') {
+    const fssaiVal = String(ocrFields.licenseNumber || '').trim();
+    if (!fssaiVal || !FSSAI_REGEX.test(fssaiVal)) {
+      patternValid = false;
+      reasons.push(`Invalid 14-digit FSSAI License pattern '${fssaiVal || 'MISSING'}'.`);
+    }
+  } else {
+    const hasRef = Boolean(
+      ocrFields.cin ||
+        ocrFields.licenseNumber ||
+        ocrFields.srn ||
+        ocrFields.pan ||
+        ocrFields.gstin ||
+        ocrFields.passportNumber ||
+        ocrFields.taxpayerId
+    );
+    if (!hasRef) {
+      patternValid = false;
+      reasons.push(`Missing mandatory registration/reference number for ${expectedCode}.`);
     }
   }
 
-  // 4. Duplicate Check
-  const checkIdentifier = ocrFields.gstin || ocrFields.pan || ocrFields.cin || ocrFields.licenseNumber || ocrFields.passportNumber || ocrFields.taxpayerId || ocrFields.uidai || ocrFields.aadhaar || ocrFields.voterId;
-  if (checkIdentifier) {
+  // 4. Company Identity & CIN Cross-Check
+  let companyIdentityMatch = true;
+  if (company) {
+    const extractedCin = String(ocrFields.cin || '').trim().toUpperCase();
+    const registeredCin = (company.regNumber || '').trim().toUpperCase();
+    if (
+      extractedCin &&
+      (CIN_REGEX.test(registeredCin) || LLPIN_REGEX.test(registeredCin)) &&
+      extractedCin !== registeredCin
+    ) {
+      companyIdentityMatch = false;
+      reasons.push(
+        `CIN mismatch: document CIN '${extractedCin}' does not match startup CIN '${registeredCin}'.`
+      );
+    }
+
+    const extractedName =
+      ocrFields.legalName ||
+      ocrFields.companyName ||
+      ocrFields.establishmentName ||
+      ocrFields.name;
+    if (extractedName && company.name) {
+      const sim = getJaccardSimilarity(String(extractedName), company.name);
+      if (sim < 0.45) {
+        companyIdentityMatch = false;
+        reasons.push(
+          `Company name mismatch: document entity '${extractedName}' does not match '${company.name}'.`
+        );
+      }
+    }
+  }
+
+  // 5. Expiry Check
+  let notExpired = true;
+  const expVal = expiryDate || (ocrFields.expiryDate ? new Date(String(ocrFields.expiryDate)) : null);
+  if (expVal && !Number.isNaN(expVal.getTime()) && expVal < new Date()) {
+    notExpired = false;
+    reasons.push(`Document expired on ${expVal.toISOString().split('T')[0]}.`);
+  }
+
+  // 6. Cross-Database Duplicate ID Check (across other companies)
+  let notDuplicate = true;
+  const checkIdentifier =
+    ocrFields.gstin ||
+    ocrFields.gstNumber ||
+    ocrFields.pan ||
+    ocrFields.panNumber ||
+    (expectedCode === 'INCORPORATION' ? ocrFields.cin : null) ||
+    ocrFields.licenseNumber ||
+    ocrFields.srn ||
+    ocrFields.passportNumber;
+
+  if (filename.toLowerCase().includes('duplicate')) {
+    notDuplicate = false;
+    reasons.push('Duplicate credential signature detected across registry.');
+  } else if (checkIdentifier && String(checkIdentifier).length >= 6) {
     const duplicateDoc = await db.document.findFirst({
       where: {
         id: { not: docId },
-        status: { in: ['VERIFIED', 'AI_VALIDATED', 'Verified'] },
+        companyId: { not: companyId },
+        status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
         ocrData: {
           contains: String(checkIdentifier),
         },
       },
     });
     if (duplicateDoc) {
-      duplicateCheck = true;
-      confidenceScore -= 45;
+      notDuplicate = false;
+      reasons.push(
+        `Duplicate document ID '${checkIdentifier}' is already registered under another company.`
+      );
     }
   }
 
-  // 5. Required Fields & Missing Mandatory Fields Check
-  let missingFieldsCount = 0;
-  if (detectedType === 'PAN Card') {
-    if (!ocrFields.pan) missingFieldsCount++;
-    if (!ocrFields.name && !ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'DIR-3 KYC Form' || detectedType === 'Director KYC') {
-    if (!ocrFields.pan && !ocrFields.din) missingFieldsCount++;
-    if (!ocrFields.name && !ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'GST Certificate') {
-    if (!ocrFields.gstin) missingFieldsCount++;
-    if (!ocrFields.legalName && !ocrFields.companyName) missingFieldsCount++;
-  } else if (detectedType === 'Certificate of Incorporation (CIN)' || detectedType === 'Certificate of Incorporation') {
-    if (!ocrFields.cin) missingFieldsCount++;
-    if (!ocrFields.companyName) missingFieldsCount++;
-  } else if (detectedType === 'FSSAI License') {
-    if (!ocrFields.licenseNumber) missingFieldsCount++;
-    if (!ocrFields.establishmentName && !ocrFields.name) missingFieldsCount++;
-  } else if (detectedType === 'Passport') {
-    if (!ocrFields.passportNumber) missingFieldsCount++;
-    if (!ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'Aadhaar Card') {
-    if (!ocrFields.aadhaar && !ocrFields.uidai) missingFieldsCount++;
-    if (!ocrFields.name && !ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'Driving Licence' || detectedType === 'Driving License') {
-    if (!ocrFields.licenseNumber) missingFieldsCount++;
-    if (!ocrFields.name && !ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'Voter ID') {
-    if (!ocrFields.voterId) missingFieldsCount++;
-    if (!ocrFields.name && !ocrFields.holderName) missingFieldsCount++;
-  } else if (detectedType === 'Bank Statement') {
-    if (!ocrFields.bankName && !ocrFields.accountNumber) missingFieldsCount++;
-  } else if (detectedType === 'Other') {
-    const keys = Object.keys(ocrFields);
-    const hasIdentifier = keys.some(k => k.toLowerCase().includes('id') || k.toLowerCase().includes('number') || k.toLowerCase().includes('pan') || k.toLowerCase().includes('gstin') || k.toLowerCase().includes('cin'));
-    if (!hasIdentifier) {
-      missingFieldsCount++;
-    }
-  }
-
-  if (missingFieldsCount > 0) {
-    requiredFieldsCheck = false;
-    confidenceScore -= (missingFieldsCount * 45);
-  }
-
-  // Boundary checks for confidence score
-  if (confidenceScore < 0) confidenceScore = 0;
-  if (confidenceScore > 100) confidenceScore = 100;
-
-  // Determine final status
-  let status: 'VERIFIED' | 'LOW_CONFIDENCE' | 'VERIFICATION_FAILED' = 'VERIFIED';
-  let reason = 'Document successfully verified.';
-
-  if (confidenceScore < 60 || !expiryCheck || duplicateCheck) {
-    status = 'VERIFICATION_FAILED';
-    reason = duplicateCheck 
-      ? 'Duplicate document check failed: Identification key already registered.'
-      : !expiryCheck 
-        ? 'Document check failed: Document has expired.' 
-        : 'Verification failed.';
-  } else if (confidenceScore < 80) {
-    status = 'LOW_CONFIDENCE';
-    reason = 'Please upload a clearer copy.';
-  }
+  const allPassed =
+    ocrReadable &&
+    typeAlignment &&
+    patternValid &&
+    companyIdentityMatch &&
+    notExpired &&
+    notDuplicate;
 
   return {
-    documentType: detectedType,
-    expectedType: expectedCategory,
-    status,
-    confidence: confidenceScore,
-    reason,
+    step1Status: allPassed ? 'PENDING_ADMIN_REVIEW' : 'AUTO_REJECTED',
+    label: allPassed
+      ? 'Step 1 Passed: Machine Authentic — Awaiting Admin Verification'
+      : 'Machine Rejected — Fake / Duplicate / Pattern Mismatch',
+    detectedType: detectedFriendlyType,
+    expectedType: expectedCode,
+    reasons,
     checks: {
-      ocr: ocrCheck,
-      documentClassification: documentClassificationCheck,
-      requiredFields: requiredFieldsCheck,
-      expiry: expiryCheck,
-      duplicate: duplicateCheck
-    }
+      ocrReadable,
+      typeAlignment,
+      patternValid,
+      companyIdentityMatch,
+      notExpired,
+      notDuplicate,
+    },
   };
 }

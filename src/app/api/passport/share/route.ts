@@ -2,6 +2,14 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { createShareToken } from '@/lib/gcpBackend';
+import { syncCompanyW3CPassport } from '@/lib/gcpPassportSync';
+
+const DEFAULT_DISCLOSED_FIELDS = [
+  'companyName',
+  'registrationNumber',
+  'passportStatus',
+];
 
 export async function POST(request: Request) {
   try {
@@ -18,12 +26,26 @@ export async function POST(request: Request) {
     }
 
     const body = await request.json();
-    const { recipientEmail, accessDays } = body;
+    const { recipientEmail, accessDays, accessMinutes, disclosedFields, algorithm } = body;
 
-    if (!recipientEmail || !accessDays) {
+    if (!recipientEmail || (!accessDays && !accessMinutes)) {
       return NextResponse.json(
         { message: 'Recipient email and access expiry duration are required.' },
         { status: 400 }
+      );
+    }
+
+    const selectedDisclosedFields: string[] =
+      Array.isArray(disclosedFields) && disclosedFields.length > 0
+        ? disclosedFields.map((f: unknown) => String(f).trim()).filter(Boolean)
+        : DEFAULT_DISCLOSED_FIELDS;
+
+    // Ensure startup + W3C Verifiable Credential are synced with the FastAPI microservice
+    const synced = await syncCompanyW3CPassport(payload.companyId);
+    if (!synced) {
+      return NextResponse.json(
+        { message: 'Compliance Passport not found for this startup.' },
+        { status: 404 }
       );
     }
 
@@ -42,7 +64,7 @@ export async function POST(request: Request) {
     if (!instUser) {
       const parts = recipientEmail.split('@')[0];
       const instName = parts.charAt(0).toUpperCase() + parts.slice(1) + ' Bank';
-      
+
       const newUser = await db.user.create({
         data: {
           email: recipientEmail,
@@ -63,10 +85,33 @@ export async function POST(request: Request) {
       instUser = { ...newUser, institution: newInst } as any;
     }
 
-    const expiryDate = new Date();
-    expiryDate.setDate(expiryDate.getDate() + parseInt(accessDays));
+    const parsedMinutes = accessMinutes
+      ? Math.max(1, parseInt(String(accessMinutes), 10) || 15)
+      : Math.max(1, parseInt(String(accessDays), 10) || 7) * 24 * 60;
+    const expiryDate = new Date(Date.now() + parsedMinutes * 60 * 1000);
 
-    // Get startup's verified documents to share
+    // Mint a real field-scoped, time-bound T_share token via FastAPI
+    let mintedTokenId: string | null = null;
+    let mintedTokenString: string | null = null;
+
+    if (synced.backendSynced && synced.gcpStartupId && synced.passport.vcId) {
+      const shareTokenResp = await createShareToken({
+        startup_id: synced.gcpStartupId,
+        vc_id: synced.passport.vcId,
+        auditor_name: instUser!.name,
+        auditor_org: recipientEmail,
+        disclosed_fields: selectedDisclosedFields,
+        ttl_minutes: parsedMinutes,
+        algorithm:
+          algorithm === 'HMAC-SHA256' || algorithm === 'RSA-PSS'
+            ? algorithm
+            : 'RSA-PSS',
+      });
+      mintedTokenId = shareTokenResp.token_id;
+      mintedTokenString = shareTokenResp.token_string;
+    }
+
+    // Get startup's verified documents (filter to disclosed types when applicable)
     const verifiedDocs = await db.document.findMany({
       where: {
         companyId: payload.companyId,
@@ -74,10 +119,26 @@ export async function POST(request: Request) {
       },
     });
 
-    const docIds = verifiedDocs.map((d) => d.id);
-    const docTypes = verifiedDocs.map((d) => d.type);
+    const filteredDocs = verifiedDocs.filter((doc) => {
+      const docTypeUpper = doc.type.toUpperCase();
+      if (selectedDisclosedFields.includes('gstin') && docTypeUpper.includes('GST')) return true;
+      if (
+        selectedDisclosedFields.includes('cin') &&
+        (docTypeUpper.includes('INCORPORATION') || docTypeUpper.includes('CIN'))
+      ) {
+        return true;
+      }
+      if (selectedDisclosedFields.includes('rbi_fema_compliant') && docTypeUpper.includes('TAX')) {
+        return true;
+      }
+      return false;
+    });
 
-    // Create approved sharing request representing voluntary disclosure
+    const docsToShare = filteredDocs.length > 0 ? filteredDocs : verifiedDocs;
+    const docIds = docsToShare.map((d) => d.id);
+    const docTypes = docsToShare.map((d) => d.type);
+
+    // Create approved sharing request representing selective-disclosure consent
     const shareRequest = await db.request.create({
       data: {
         institutionId: instUser!.institution!.id,
@@ -86,6 +147,9 @@ export async function POST(request: Request) {
         status: 'APPROVED',
         sharedDocuments: JSON.stringify(docIds),
         accessExpiry: expiryDate,
+        shareTokenId: mintedTokenId,
+        shareToken: mintedTokenString,
+        disclosedFields: JSON.stringify(selectedDisclosedFields),
       },
     });
 
@@ -95,9 +159,9 @@ export async function POST(request: Request) {
         userId: payload.userId,
         companyId: payload.companyId,
         action: 'SHARE',
-        details: `Voluntarily shared compliance passport and verified documents with ${
+        details: `Minted selective-disclosure T_share token (${mintedTokenId || 'offline-fallback'}) for ${
           instUser!.name
-        } (${recipientEmail}). Access expires on ${expiryDate.toLocaleDateString()}`,
+        } (${recipientEmail}) disclosing [${selectedDisclosedFields.join(', ')}]. Expires ${expiryDate.toLocaleDateString()}.`,
       },
     });
 
@@ -105,15 +169,19 @@ export async function POST(request: Request) {
     await db.notification.create({
       data: {
         userId: instUser!.id,
-        title: 'Compliance Passport Shared',
-        message: `${payload.companyName || 'A Startup'} has shared their Compliance Passport with you.`,
+        title: 'Selective-Disclosure Passport Shared',
+        message: `${payload.companyName || 'A Startup'} shared a field-scoped Compliance Passport (${selectedDisclosedFields.length} disclosed fields).`,
         type: 'SHARED',
       },
     });
 
     return NextResponse.json({
-      message: 'Compliance Passport successfully shared!',
+      message: 'Selective-disclosure Compliance Passport shared!',
       requestId: shareRequest.id,
+      tokenId: mintedTokenId,
+      tokenString: mintedTokenString,
+      disclosedFields: selectedDisclosedFields,
+      expiresAt: expiryDate.toISOString(),
     });
   } catch (error: any) {
     console.error('Share passport error:', error);

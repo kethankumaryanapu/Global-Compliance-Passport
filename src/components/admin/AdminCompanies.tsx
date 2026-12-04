@@ -1,25 +1,74 @@
 'use client';
 
-import { useState } from 'react';
-import { Building, ShieldCheck, MapPin, Eye, Sliders, Trash2, Calendar, FileText, User, X, Check, Lock } from 'lucide-react';
+import { useState, useMemo } from 'react';
+import Link from 'next/link';
+import VerifiedPassportBadge from '@/components/VerifiedPassportBadge';
+import { StatutoryIdPill } from '@/components/ui/PortalPrimitives';
+import {
+  Building,
+  MapPin,
+  Sliders,
+  Trash2,
+  X,
+  Check,
+  Lock,
+  ExternalLink,
+  ShieldCheck,
+} from 'lucide-react';
 import { toast } from 'sonner';
+import { parseCIN } from '@/lib/cinParser';
 
 interface AdminCompaniesProps {
   companies: any[];
   onActionComplete: () => void;
 }
 
+type CompanyFilter = 'ALL' | 'VERIFIED' | 'PENDING_REVIEW' | 'ACTION_REQUIRED';
+
 export default function AdminCompanies({ companies, onActionComplete }: AdminCompaniesProps) {
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<CompanyFilter>('ALL');
   const [selectedComp, setSelectedComp] = useState<any | null>(null);
 
-  const filteredCompanies = companies.filter((c) =>
-    c.name.toLowerCase().includes(search.toLowerCase()) ||
-    c.regNumber.toLowerCase().includes(search.toLowerCase())
-  );
+  const classifyCompany = (c: any): Exclude<CompanyFilter, 'ALL'> => {
+    const docs = c.documents || [];
+    const hasPending = docs.some(
+      (d: any) =>
+        d.status === 'PENDING_ADMIN_REVIEW' ||
+        d.status === 'UPLOADED' ||
+        d.status === 'PROCESSING'
+    );
+    const hasRejected = docs.some(
+      (d: any) => d.status === 'AUTO_REJECTED' || d.status === 'REJECTED'
+    );
+    if (c.passport?.status === 'VERIFIED') return 'VERIFIED';
+    if (c.passport?.status === 'REVOKED' || hasRejected) return 'ACTION_REQUIRED';
+    if (hasPending) return 'PENDING_REVIEW';
+    return 'ACTION_REQUIRED';
+  };
+
+  const counts = useMemo(() => {
+    const out = { ALL: companies.length, VERIFIED: 0, PENDING_REVIEW: 0, ACTION_REQUIRED: 0 };
+    for (const c of companies) {
+      out[classifyCompany(c)] += 1;
+    }
+    return out;
+  }, [companies]);
+
+  const filteredCompanies = companies.filter((c) => {
+    const q = search.toLowerCase();
+    const matchesSearch =
+      !q ||
+      c.name.toLowerCase().includes(q) ||
+      c.regNumber.toLowerCase().includes(q) ||
+      (c.industry || '').toLowerCase().includes(q);
+    if (!matchesSearch) return false;
+    if (statusFilter !== 'ALL' && classifyCompany(c) !== statusFilter) return false;
+    return true;
+  });
 
   const handleStatusToggle = async (companyId: string, currentStatus: string) => {
-    const action = currentStatus === 'TRUSTED' ? 'SUSPEND' : 'ACTIVATE';
+    const action = currentStatus === 'VERIFIED' ? 'SUSPEND' : 'ACTIVATE';
     try {
       const res = await fetch('/api/admin/companies', {
         method: 'PATCH',
@@ -29,11 +78,14 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
 
       if (res.ok) {
         toast.success(`Company status successfully updated to: ${action}ED`);
+        window.dispatchEvent(new Event('gcp-admin-data-updated'));
         if (selectedComp?.id === companyId) {
-          // Sync state in the profile overlay as well
           setSelectedComp((prev: any) => ({
             ...prev,
-            passport: { ...prev.passport, status: action === 'SUSPEND' ? 'UNTRUSTED' : 'TRUSTED' },
+            passport: {
+              ...prev.passport,
+              status: action === 'SUSPEND' ? 'REVOKED' : 'VERIFIED',
+            },
           }));
         }
         onActionComplete();
@@ -47,7 +99,11 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('WARNING: Deleting this company will permanently remove the startup profile, verified credentials, and corporate user logins from the registry. Proceed?')) {
+    if (
+      !confirm(
+        'WARNING: Deleting this company will permanently remove the startup profile, verified credentials, and corporate user logins from the registry. Proceed?'
+      )
+    ) {
       return;
     }
 
@@ -58,6 +114,7 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
 
       if (res.ok) {
         toast.success('Company deleted successfully');
+        window.dispatchEvent(new Event('gcp-admin-data-updated'));
         setSelectedComp(null);
         onActionComplete();
       } else {
@@ -69,76 +126,128 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
     }
   };
 
-  const getIndustryMock = (reg: string) => {
-    if (reg.includes('1')) return 'Fintech';
-    if (reg.includes('2')) return 'FoodTech & Logistics';
-    if (reg.includes('3')) return 'SaaS Solutions';
-    return 'Robotics & Hardware';
+  const getIndustryLabel = (company: any) => {
+    if (company?.industry) return company.industry;
+    return parseCIN(company?.regNumber || '').industrySector;
   };
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
-      {/* Search directory */}
-      <div className="flex bg-card/40 border border-border/40 rounded-2xl p-2 items-center gap-2 max-w-md">
-        <Building className="h-4 w-4 text-muted-foreground/60 ml-2" />
-        <input
-          type="text"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder="Search startups by name or CIN..."
-          className="bg-transparent text-xs outline-none text-foreground w-full"
-        />
+      {/* Search & Status Filters */}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex glass-card rounded-2xl px-3 py-2 items-center gap-2 w-full sm:w-80">
+          <Building className="h-4 w-4 text-indigo-300/70 shrink-0" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search startups by name, CIN, or sector..."
+            className="bg-transparent text-sm outline-none text-slate-100 w-full"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5 p-1 rounded-2xl glass-card text-sm font-bold">
+          {(
+            [
+              { id: 'ALL', label: `All (${counts.ALL})` },
+              { id: 'VERIFIED', label: `Verified (${counts.VERIFIED})` },
+              { id: 'PENDING_REVIEW', label: `Pending Review (${counts.PENDING_REVIEW})` },
+              { id: 'ACTION_REQUIRED', label: `Action Required (${counts.ACTION_REQUIRED})` },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setStatusFilter(tab.id)}
+              className={`px-3 py-1.5 rounded-xl transition-all ${
+                statusFilter === tab.id
+                  ? 'bg-indigo-500/25 text-white border border-indigo-400/35 shadow-sm'
+                  : 'text-slate-400 hover:text-slate-100 border border-transparent'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        {/* Startups Grid (Left Columns) */}
+        {/* Startups Grid */}
         <div className="lg:col-span-2 grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredCompanies.length === 0 ? (
-            <p className="col-span-2 text-center text-xs text-muted-foreground py-10">
-              No startups matched the search filters.
+            <p className="col-span-2 text-center text-sm text-slate-400 py-10">
+              No startups matched the search or status filters.
             </p>
           ) : (
             filteredCompanies.map((c) => {
-              const industry = getIndustryMock(c.regNumber);
-              const isTrusted = c.passport?.status === 'TRUSTED';
+              const industry = getIndustryLabel(c);
+              const isTrusted = c.passport?.status === 'VERIFIED';
+              const pendingDocsCount = (c.documents || []).filter(
+                (d: any) => d.status === 'PENDING_ADMIN_REVIEW'
+              ).length;
+
               return (
                 <div
                   key={c.id}
                   onClick={() => setSelectedComp(c)}
-                  className={`bg-card/40 border rounded-3xl p-5 space-y-4 cursor-pointer hover:border-primary/40 transition-all ${
-                    selectedComp?.id === c.id ? 'border-primary shadow shadow-primary/10' : 'border-border/40'
+                  className={`glass-card glass-card-interactive rounded-3xl p-5 space-y-4 cursor-pointer ${
+                    selectedComp?.id === c.id
+                      ? 'border-indigo-400 shadow-[0_0_24px_rgba(99,102,241,0.18)]'
+                      : isTrusted
+                      ? 'border-emerald-400/35'
+                      : ''
                   }`}
                 >
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground truncate max-w-[170px]" title={c.name}>
-                        {c.name}
-                      </h4>
-                      <span className="text-[9px] bg-zinc-900/60 border border-border px-2 py-0.5 rounded text-zinc-400 font-bold uppercase tracking-wider">
+                  <div className="flex justify-between items-start gap-2">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4
+                          className="text-base font-bold text-slate-100 truncate max-w-[180px]"
+                          title={c.name}
+                        >
+                          {c.name}
+                        </h4>
+                        {isTrusted && <VerifiedPassportBadge variant="compact" status="VERIFIED" />}
+                      </div>
+                      <StatutoryIdPill value={c.regNumber} className="px-2 py-0.5 text-xs" />
+                      <span className="inline-block text-xs bg-[#070b18]/80 border border-indigo-400/15 px-2 py-0.5 rounded-lg text-slate-300 font-bold uppercase tracking-wider">
                         {industry}
                       </span>
                     </div>
-                    {isTrusted ? (
-                      <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
-                        TRUSTED
-                      </span>
-                    ) : (
-                      <span className="bg-amber-500/10 border border-amber-500/20 text-amber-500 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
-                        UNTRUSTED
-                      </span>
-                    )}
+
+                    {!isTrusted &&
+                      (c.passport?.status === 'REVOKED' ? (
+                        <span className="bg-rose-500/10 border border-rose-500/20 text-rose-400 text-xs font-bold px-2 py-0.5 rounded-full shrink-0">
+                          REVOKED
+                        </span>
+                      ) : pendingDocsCount > 0 ? (
+                        <span className="bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-bold px-2 py-0.5 rounded-full shrink-0">
+                          {pendingDocsCount} PENDING
+                        </span>
+                      ) : (
+                        <span className="bg-zinc-800 border border-border text-zinc-400 text-xs font-bold px-2 py-0.5 rounded-full shrink-0">
+                          ACTION REQ
+                        </span>
+                      ))}
                   </div>
 
-                  <div className="flex justify-between items-center text-xs border-t border-border/20 pt-3">
-                    <span className="text-zinc-500 font-medium">Compliance score:</span>
-                    <span className="font-extrabold text-indigo-400">{c.complianceScore}%</span>
-                  </div>
-
-                  <div className="flex justify-between items-center text-[10px] text-muted-foreground">
-                    <span>Documents: {c.documents?.length || 0} uploaded</span>
-                    <span className="font-semibold text-primary flex items-center">
-                      Profile Profile <ChevronRightIndicator className="h-3 w-3 ml-0.5" />
+                  <div className="flex justify-between items-center text-sm border-t border-border/20 pt-3">
+                    <span className="text-zinc-500 font-medium">Passport verification:</span>
+                    <span className="font-extrabold text-indigo-400">
+                      {c.passport?.verifiedCount ?? 0} / {c.passport?.requiredCount ?? 0} Docs
                     </span>
+                  </div>
+
+                  <div className="flex justify-between items-center text-xs text-muted-foreground pt-1 gap-2">
+                    <span>Documents: {c.documents?.length || 0} uploaded</span>
+                    <Link
+                      href={`/admin/verify?companyId=${c.id}`}
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-primary/15 border border-primary/30 text-primary hover:bg-primary/25 font-bold transition-colors"
+                    >
+                      <ShieldCheck className="h-3 w-3" />
+                      <span>Review Documents</span>
+                    </Link>
                   </div>
                 </div>
               );
@@ -146,54 +255,99 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
           )}
         </div>
 
-        {/* Company profile overlay (Right Column) */}
+        {/* Company profile overlay */}
         {selectedComp ? (
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-5 lg:col-span-1 animate-in fade-in slide-in-from-right-2 duration-300">
-            <div className="flex justify-between items-center pb-2 border-b border-border/40">
-              <h3 className="text-sm font-bold text-foreground">Company Verification Profile</h3>
-              <button onClick={() => setSelectedComp(null)} className="text-xs text-muted-foreground hover:text-foreground">
+            <div className="flex justify-between items-center pb-2 border-b border-border/40 gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h3 className="text-base font-bold text-foreground truncate">
+                    {selectedComp.name}
+                  </h3>
+                  <VerifiedPassportBadge
+                    status={selectedComp.passport?.status}
+                    variant="compact"
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground">Company Verification Profile</p>
+              </div>
+              <button
+                onClick={() => setSelectedComp(null)}
+                className="text-sm text-muted-foreground hover:text-foreground shrink-0"
+              >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="space-y-4 text-xs">
+            <div className="space-y-4 text-sm">
               <div className="space-y-1">
-                <span className="text-[9px] text-zinc-500 uppercase font-semibold">Corporate Email</span>
+                <span className="text-xs text-zinc-500 uppercase font-semibold">
+                  Corporate Email
+                </span>
                 <p className="font-medium text-foreground">{selectedComp.user?.email || 'N/A'}</p>
               </div>
 
               <div className="space-y-1">
-                <span className="text-[9px] text-zinc-500 uppercase font-semibold">Registration Number</span>
+                <span className="text-xs text-zinc-500 uppercase font-semibold">
+                  Registration Number (CIN)
+                </span>
                 <p className="font-mono font-semibold text-foreground">{selectedComp.regNumber}</p>
               </div>
 
               {selectedComp.address && (
                 <div className="space-y-1">
-                  <span className="text-[9px] text-zinc-500 uppercase font-semibold">Registered Address</span>
-                  <p className="text-muted-foreground text-[11px] leading-relaxed flex items-start">
+                  <span className="text-xs text-zinc-500 uppercase font-semibold">
+                    Registered Address
+                  </span>
+                  <p className="text-muted-foreground text-[13px] leading-relaxed flex items-start">
                     <MapPin className="h-3.5 w-3.5 mr-1 text-zinc-500 shrink-0 mt-0.5" />
                     {selectedComp.address}
                   </p>
                 </div>
               )}
 
+              <Link
+                href={`/admin/verify?companyId=${selectedComp.id}`}
+                className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-sm font-bold shadow-sm transition-all"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" />
+                <span>Review Documents in Workspace</span>
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+
               {/* Document checklists */}
               <div className="space-y-2 border-t border-border/40 pt-3">
-                <span className="text-[9px] text-zinc-500 uppercase font-semibold">Filing Credentials</span>
-                {(!selectedComp.documents || selectedComp.documents.length === 0) ? (
-                  <p className="text-muted-foreground italic text-[11px]">No documents uploaded.</p>
+                <span className="text-xs text-zinc-500 uppercase font-semibold">
+                  Filing Credentials
+                </span>
+                {!selectedComp.documents || selectedComp.documents.length === 0 ? (
+                  <p className="text-muted-foreground italic text-[13px]">No documents uploaded.</p>
                 ) : (
                   <div className="space-y-2 max-h-48 overflow-y-auto">
                     {selectedComp.documents.map((doc: any) => (
-                      <div key={doc.id} className="flex justify-between items-center bg-zinc-950/40 p-2.5 rounded-xl border border-border/30">
-                        <span className="font-semibold text-[10px] text-foreground truncate max-w-[130px]" title={doc.name}>
+                      <div
+                        key={doc.id}
+                        className="flex justify-between items-center bg-zinc-950/40 p-2.5 rounded-xl border border-border/30"
+                      >
+                        <span
+                          className="font-semibold text-xs text-foreground truncate max-w-[130px]"
+                          title={doc.name}
+                        >
                           {doc.name}
                         </span>
                         <div className="flex items-center space-x-1.5">
-                          <span className="text-[8px] font-bold text-primary uppercase">{doc.type}</span>
-                          <span className={`text-[8px] font-bold uppercase ${
-                            doc.status === 'VERIFIED' ? 'text-emerald-400' : doc.status === 'REJECTED' ? 'text-rose-400' : 'text-amber-500'
-                          }`}>
+                          <span className="text-[8px] font-bold text-primary uppercase">
+                            {doc.type}
+                          </span>
+                          <span
+                            className={`text-[8px] font-bold uppercase ${
+                              doc.status === 'VERIFIED'
+                                ? 'text-emerald-400'
+                                : doc.status === 'REJECTED' || doc.status === 'AUTO_REJECTED'
+                                ? 'text-rose-400'
+                                : 'text-amber-500'
+                            }`}
+                          >
                             {doc.status.toLowerCase()}
                           </span>
                         </div>
@@ -205,17 +359,24 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
 
               {/* Status toggles & Revoke Actions */}
               <div className="space-y-3.5 border-t border-border/40 pt-4">
-                <span className="text-[9px] text-zinc-500 uppercase font-semibold">Administrative Actions</span>
+                <span className="text-xs text-zinc-500 uppercase font-semibold">
+                  Administrative Actions
+                </span>
                 <div className="flex flex-wrap gap-2">
                   <button
-                    onClick={() => handleStatusToggle(selectedComp.id, selectedComp.passport?.status || 'UNTRUSTED')}
-                    className={`flex-1 inline-flex items-center justify-center h-8 text-[10px] font-bold rounded-xl transition-all border ${
-                      selectedComp.passport?.status === 'TRUSTED'
+                    onClick={() =>
+                      handleStatusToggle(
+                        selectedComp.id,
+                        selectedComp.passport?.status || 'PENDING_VERIFICATION'
+                      )
+                    }
+                    className={`flex-1 inline-flex items-center justify-center h-9 text-xs font-bold rounded-xl transition-all border ${
+                      selectedComp.passport?.status === 'VERIFIED'
                         ? 'border-rose-500/20 text-rose-400 bg-rose-500/5 hover:bg-rose-500/10'
                         : 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5 hover:bg-emerald-500/10'
                     }`}
                   >
-                    {selectedComp.passport?.status === 'TRUSTED' ? (
+                    {selectedComp.passport?.status === 'VERIFIED' ? (
                       <>
                         <Lock className="h-3 w-3 mr-1" /> Suspend Passport
                       </>
@@ -228,7 +389,7 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
 
                   <button
                     onClick={() => handleDelete(selectedComp.id)}
-                    className="inline-flex items-center justify-center px-3 h-8 text-[10px] font-bold text-rose-500 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition-all"
+                    className="inline-flex items-center justify-center px-3 h-9 text-xs font-bold text-rose-500 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition-all"
                     title="Delete registry"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -238,31 +399,14 @@ export default function AdminCompanies({ companies, onActionComplete }: AdminCom
             </div>
           </div>
         ) : (
-          <div className="bg-card/20 border border-dashed border-border/60 rounded-3xl p-8 text-center space-y-3 text-xs text-muted-foreground">
+          <div className="bg-card/20 border border-dashed border-border/60 rounded-3xl p-8 text-center space-y-3 text-sm text-muted-foreground">
             <Sliders className="h-8 w-8 mx-auto text-muted-foreground/30" />
-            <p>Select a company startup from the list to inspect full documents, timeline, and administrative details</p>
+            <p>
+              Select a startup from the list to inspect filings or jump straight into Step 2 document review
+            </p>
           </div>
         )}
       </div>
     </div>
-  );
-}
-
-function ChevronRightIndicator(props: React.SVGProps<SVGSVGElement>) {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      width="24"
-      height="24"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      {...props}
-    >
-      <polyline points="9 18 15 12 9 6" />
-    </svg>
   );
 }

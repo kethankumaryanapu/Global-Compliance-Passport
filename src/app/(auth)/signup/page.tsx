@@ -3,11 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { useAuth } from '@/context/AppContext';
 import { Shield, Mail, Lock, User, Building, Landmark, ArrowRight, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import CINDecoderPreview from '@/components/CINDecoderPreview';
 
 export default function Signup() {
   const router = useRouter();
+  const { login } = useAuth();
   const [role, setRole] = useState<'STARTUP' | 'INSTITUTION'>('STARTUP');
   
   // Credentials
@@ -63,10 +66,12 @@ export default function Signup() {
       const data = await response.json();
 
       if (response.ok) {
-        toast.success('Registration successful! Redirecting to login...');
-        setTimeout(() => {
+        if (data.user) {
+          login(data.token || '', data.user);
+        } else {
+          toast.success('Registration successful! Redirecting to login...');
           router.push('/login');
-        }, 1500);
+        }
       } else {
         toast.error(data.message || 'Signup failed.');
       }
@@ -79,9 +84,10 @@ export default function Signup() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center radial-glow px-4 py-12 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 glass p-8 rounded-3xl border border-border shadow-2xl relative">
-        <div className="absolute top-0 left-0 -mt-8 -ml-8 h-32 w-32 rounded-full bg-primary/10 blur-2xl pointer-events-none" />
+    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 py-12 sm:px-6 lg:px-8 relative overflow-hidden">
+      <div className="max-w-lg w-full space-y-7 glass-card p-8 rounded-3xl shadow-2xl relative">
+        <div className="absolute top-0 left-0 -mt-8 -ml-8 h-32 w-32 rounded-full bg-indigo-500/15 blur-2xl pointer-events-none" />
+        <div className="absolute bottom-0 right-0 -mb-8 -mr-8 h-28 w-28 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
 
         {/* Branding Logo */}
         <div className="text-center space-y-2">
@@ -100,7 +106,7 @@ export default function Signup() {
         </div>
 
         {/* Role Selection Tabs */}
-        <div className="grid grid-cols-2 p-1.5 bg-neutral-900/60 light:bg-neutral-200/50 border border-border rounded-xl">
+        <div className="grid grid-cols-2 p-1.5 bg-[#070a17]/80 border border-indigo-400/20 rounded-xl">
           <button
             type="button"
             onClick={() => setRole('STARTUP')}
@@ -142,7 +148,7 @@ export default function Signup() {
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="John Doe"
-                className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -160,7 +166,7 @@ export default function Signup() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="founder@mystartup.com"
-                className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -178,7 +184,7 @@ export default function Signup() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="Minimum 8 characters"
-                className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -198,14 +204,14 @@ export default function Signup() {
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
                     placeholder="Compliance Labs Pvt Ltd"
-                    className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                    className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
                   />
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <label className="block text-xs font-semibold text-muted-foreground uppercase">
-                  Corporate Registration Number (CIN / UEN / EIN)
+                  Corporate Registration Number (21-char CIN / 7-char LLPIN)
                 </label>
                 <div className="relative">
                   <Shield className="absolute left-3 top-3.5 h-4 w-4 text-muted-foreground/60" />
@@ -213,12 +219,14 @@ export default function Signup() {
                     type="text"
                     required
                     value={regNumber}
-                    onChange={(e) => setRegNumber(e.target.value)}
-                    placeholder="U72900MH2024PTC987654"
-                    className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                    onChange={(e) => setRegNumber(e.target.value.toUpperCase())}
+                    placeholder="U72900TS2026PTC198432"
+                    className="w-full text-sm font-mono rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
                   />
                 </div>
               </div>
+
+              <CINDecoderPreview cin={regNumber} compact />
             </div>
           )}
 
@@ -237,7 +245,7 @@ export default function Signup() {
                     value={institutionName}
                     onChange={(e) => setInstitutionName(e.target.value)}
                     placeholder="HDFC Bank Compliance Dept"
-                    className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                    className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
                   />
                 </div>
               </div>
@@ -251,7 +259,7 @@ export default function Signup() {
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Venture Capital Investment Firm / Banking KYC"
-                  className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 outline-none focus:border-primary transition-all text-foreground"
+                  className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
                 />
               </div>
             </div>

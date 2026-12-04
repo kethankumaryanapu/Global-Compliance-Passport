@@ -6,12 +6,19 @@ export async function proxy(request: NextRequest) {
   const token = request.cookies.get('session')?.value;
   const { pathname } = request.nextUrl;
 
-  // Let the Landing page, logo, static paths and favicon bypass auth
+  // Let the Landing page, auth pages, logo, static paths and favicon bypass auth
+  const isAdminLoginPage = pathname === '/admin/login';
   const isAuthPage =
     pathname === '/login' ||
     pathname === '/signup' ||
     pathname === '/forgot-password' ||
-    pathname === '/verify';
+    pathname === '/reset-password' ||
+    pathname === '/verify' ||
+    isAdminLoginPage;
+
+  const isPublicResetApi =
+    pathname === '/api/auth/forgot-password' ||
+    pathname === '/api/auth/reset-password';
 
   const isLandingPage = pathname === '/';
 
@@ -19,6 +26,7 @@ export async function proxy(request: NextRequest) {
   if (
     pathname.startsWith('/_next') ||
     pathname.startsWith('/api/') ||
+    isPublicResetApi ||
     pathname.includes('.') ||
     isLandingPage
   ) {
@@ -30,7 +38,8 @@ export async function proxy(request: NextRequest) {
   // Redirect to login if token is missing or invalid
   if (!payload) {
     if (!isAuthPage) {
-      const loginUrl = new URL('/login', request.url);
+      const targetLogin = pathname.startsWith('/admin') ? '/admin/login' : '/login';
+      const loginUrl = new URL(targetLogin, request.url);
       loginUrl.searchParams.set('callbackUrl', pathname);
       return NextResponse.redirect(loginUrl);
     }
@@ -41,16 +50,16 @@ export async function proxy(request: NextRequest) {
   if (isAuthPage) {
     let target = '/';
     if (payload.role === 'STARTUP') target = '/startup';
-    else if (payload.role === 'ADMIN') target = '/admin';
+    else if (payload.role === 'ADMIN') target = '/admin/dashboard';
     else if (payload.role === 'INSTITUTION') target = '/institution';
     return NextResponse.redirect(new URL(target, request.url));
   }
 
-  // Dashboard route restrictions
+  // Dashboard route restrictions — all /admin/* routes (except /admin/login) require ADMIN role
   if (pathname.startsWith('/startup') && payload.role !== 'STARTUP') {
     return NextResponse.redirect(new URL('/', request.url));
   }
-  if (pathname.startsWith('/admin') && payload.role !== 'ADMIN') {
+  if (pathname.startsWith('/admin') && !isAdminLoginPage && payload.role !== 'ADMIN') {
     return NextResponse.redirect(new URL('/', request.url));
   }
   if (pathname.startsWith('/institution') && payload.role !== 'INSTITUTION') {

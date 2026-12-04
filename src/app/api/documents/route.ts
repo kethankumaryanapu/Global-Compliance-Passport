@@ -3,10 +3,29 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { processDocumentOCR } from '@/lib/ocr';
-import { runDocumentVerificationFlow, getExpectedCategoryName } from '@/lib/validationEngine';
+import { runStep1MachineVerification } from '@/lib/validationEngine';
 import { processDocumentAI } from '@/lib/aiService';
-import fs from 'fs';
-import path from 'path';
+import { recalculatePassportStatus } from '@/lib/passportStatus';
+import { getRequiredDocumentsForCIN } from '@/lib/cinParser';
+import {
+  analyzeDocumentWithFastAPI,
+  DocumentForensicReport,
+  ForensicCheckItem,
+} from '@/lib/gcpBackend';
+import crypto from 'crypto';
+import {
+  inferMimeType,
+  saveOriginalDocumentFile,
+} from '@/lib/documentStorage';
+
+function safeParseJson(raw: string | null | undefined): Record<string, any> {
+  if (!raw) return {};
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
 
 export async function POST(request: Request) {
   try {
@@ -24,130 +43,440 @@ export async function POST(request: Request) {
 
     const formData = await request.formData();
     const file = formData.get('file') as File;
-    const type = formData.get('type') as string;
-    const name = formData.get('name') as string;
+    const type = String(formData.get('type') || '').trim();
+    const name = String(formData.get('name') || file?.name || 'credential').trim();
 
     if (!file || !type) {
-      return NextResponse.json({ message: 'File object and document type are required.' }, { status: 400 });
+      return NextResponse.json(
+        { message: 'File object and document type are required.' },
+        { status: 400 }
+      );
     }
 
-    // Ensure uploads directory exists
-    const uploadsDir = path.resolve('public/uploads');
-    if (!fs.existsSync(uploadsDir)) {
-      fs.mkdirSync(uploadsDir, { recursive: true });
+    const company = await db.company.findUnique({
+      where: { id: payload.companyId },
+    });
+    if (!company) {
+      return NextResponse.json({ message: 'Startup company profile not found.' }, { status: 404 });
     }
 
-    const fileSuffix = `${Date.now()}-${name || file.name}`;
-    const relativeUrl = `/uploads/${fileSuffix}`;
-    const absoluteFilePath = path.join(uploadsDir, fileSuffix);
-
-    // Write file buffer to local disk
+    const originalName = name || file.name || 'credential';
+    const detectedMime = inferMimeType(originalName, file.type);
     const fileBuffer = Buffer.from(await file.arrayBuffer());
-    fs.writeFileSync(absoluteFilePath, fileBuffer);
 
-    // 1. Create a document record in state Uploading
+    // Create initial document record to allocate canonical UUID
     const doc = await db.document.create({
       data: {
-        name: name || file.name,
+        name: originalName,
         type,
-        url: relativeUrl,
-        status: 'Uploading',
+        url: '',
+        mimeType: detectedMime,
+        status: 'PROCESSING',
         ocrData: '{}',
         companyId: payload.companyId,
       },
     });
 
-    // Write audit log entry
+    // Save raw original bytes to storage/uploads/<companyId>/<documentId>_<safeFileName>
+    const { relativePath: relativeFilePath, absolutePath: absoluteFilePath } =
+      await saveOriginalDocumentFile(payload.companyId, doc.id, originalName, fileBuffer);
+    const protectedStreamUrl = `/api/documents/${doc.id}/file`;
+
+    await db.document.update({
+      where: { id: doc.id },
+      data: {
+        url: protectedStreamUrl,
+        filePath: relativeFilePath,
+        mimeType: detectedMime,
+      },
+    });
+
     await db.auditLog.create({
       data: {
         userId: payload.userId,
         companyId: payload.companyId,
         action: 'UPLOAD',
-        details: `Uploaded document ${doc.name} (type: ${type}). Initializing AI Automated Verification.`,
+        details: `Uploaded ${doc.name} (${type}). Starting 6-stage Step 1 Machine Forensics.`,
       },
     });
 
-    // 2. Perform mock AI/OCR field extraction
-    const ocrResult = await processDocumentOCR(absoluteFilePath, type, payload.companyId, doc.id);
+    // Fetch existing PAN and GSTIN for this startup to enforce intra-company cross-checks
+    const existingCompanyDocs = await db.document.findMany({
+      where: {
+        companyId: payload.companyId,
+        id: { not: doc.id },
+        status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
 
-    // AI Pipeline Extension: Run LLM structured extraction post-OCR
-    try {
-      await processDocumentAI(doc.id, ocrResult.ocrText || '');
-    } catch (aiErr) {
-      console.error('LLM post-OCR structuring failed, continuing anyway:', aiErr);
+    let existingPan: string | null = null;
+    let existingGstin: string | null = null;
+    for (const d of existingCompanyDocs) {
+      const parsed = safeParseJson(d.ocrData);
+      if (!existingPan && (parsed.pan || parsed.panNumber)) {
+        existingPan = String(parsed.pan || parsed.panNumber).trim().toUpperCase();
+      }
+      if (!existingGstin && (parsed.gstin || parsed.gstNumber)) {
+        existingGstin = String(parsed.gstin || parsed.gstNumber).trim().toUpperCase();
+      }
     }
 
-    // Run new document verification flow
-    const verificationReport = await runDocumentVerificationFlow(
-      doc.id,
-      type, // Expected category code from select
-      ocrResult.documentType, // Friendly classified name
-      ocrResult.extractedFields,
-      ocrResult.ocrText || '',
-      ocrResult.confidenceScore,
-      payload.companyId
+    // Step 1A: Run FastAPI 6-Stage Document Forensics & Authenticity Engine
+    let forensicReport: DocumentForensicReport;
+    let engineUsed = 'FastAPIForensicVerifier';
+
+    try {
+      forensicReport = await analyzeDocumentWithFastAPI({
+        fileBuffer,
+        filename: name || file.name,
+        contentType: file.type,
+        targetSlot: type,
+        companyName: company.name,
+        registeredCin: company.regNumber,
+        existingPan,
+        existingGstin,
+      });
+    } catch (fastApiErr: any) {
+      console.warn(
+        'FastAPI forensic analyzer unavailable, falling back to local Step 1 validator:',
+        fastApiErr?.message
+      );
+      engineUsed = 'LocalStep1Fallback';
+      const ocrResult = await processDocumentOCR(absoluteFilePath, type, payload.companyId, doc.id);
+      const legacyReport = await runStep1MachineVerification({
+        docId: doc.id,
+        expectedSlotType: type,
+        detectedFriendlyType: ocrResult.documentType,
+        detectedCode: ocrResult.normalizedCode,
+        ocrFields: ocrResult.extractedFields,
+        ocrText: ocrResult.ocrText,
+        expiryDate: ocrResult.expiryDate,
+        companyId: payload.companyId,
+        filename: name || file.name,
+      });
+      const fallbackHash = crypto.createHash('sha256').update(fileBuffer).digest('hex');
+      const checksList: ForensicCheckItem[] = [
+        {
+          id: 'magic_bytes',
+          category: 'FORENSIC',
+          label: 'File Integrity & Magic Bytes',
+          status: legacyReport.checks.ocrReadable ? 'PASS' : 'FAIL',
+          detail: legacyReport.checks.ocrReadable
+            ? 'File text readable.'
+            : 'Document text or metadata unreadable.',
+        },
+        {
+          id: 'metadata_ela',
+          category: 'FORENSIC',
+          label: 'PDF/Image Tamper & Metadata Scan',
+          status: 'WARN',
+          detail: 'FastAPI forensic engine offline; binary metadata/ELA scan bypassed.',
+        },
+        {
+          id: 'slot_match',
+          category: 'CLASSIFICATION',
+          label: 'Document Type & Slot Match',
+          status: legacyReport.checks.typeAlignment ? 'PASS' : 'FAIL',
+          detail: legacyReport.checks.typeAlignment
+            ? `Aligned with ${type}.`
+            : `Detected ${ocrResult.documentType} instead of ${type}.`,
+        },
+        {
+          id: 'id_checksum',
+          category: 'STATUTORY',
+          label: 'Statutory Pattern & Mathematical Checksum',
+          status: legacyReport.checks.patternValid ? 'PASS' : 'FAIL',
+          detail: legacyReport.checks.patternValid
+            ? 'Statutory pattern matched.'
+            : 'Pattern validation failed.',
+        },
+        {
+          id: 'identity_binding',
+          category: 'CROSS_CHECK',
+          label: 'CIN, State & Company Identity Match',
+          status: legacyReport.checks.companyIdentityMatch ? 'PASS' : 'FAIL',
+          detail: legacyReport.checks.companyIdentityMatch
+            ? 'Company identity matched.'
+            : 'Company name or CIN mismatch.',
+        },
+        {
+          id: 'validity_dates',
+          category: 'VALIDITY',
+          label: 'Expiry & Issue Date Verification',
+          status: legacyReport.checks.notExpired ? 'PASS' : 'FAIL',
+          detail: legacyReport.checks.notExpired ? 'Not expired.' : 'Document expired.',
+        },
+      ];
+      forensicReport = {
+        verdict: legacyReport.step1Status === 'PENDING_ADMIN_REVIEW' ? 'AUTHENTIC' : 'FAKE_OR_TAMPERED',
+        recommendedStatus: legacyReport.step1Status,
+        detectedDocType: ocrResult.documentType,
+        sha256Hash: fallbackHash,
+        analysisLatencyMs: 0,
+        extractedFields: ocrResult.extractedFields,
+        forensicChecks: checksList,
+        failureReasons: legacyReport.reasons,
+      };
+    }
+
+    // Optional LLM post-OCR enrichment when GEMINI_API_KEY is configured
+    try {
+      await processDocumentAI(doc.id, JSON.stringify(forensicReport.extractedFields));
+    } catch {
+      // Optional AI enrichment; deterministic forensic verification proceeds regardless
+    }
+
+    // Step 1B: Global Database Anti-Duplicate Fraud Checks against prisma/dev.db
+    const failureReasons = [...(forensicReport.failureReasons || [])];
+    const forensicChecks = [...(forensicReport.forensicChecks || [])];
+    const extracted = { ...(forensicReport.extractedFields || {}) };
+
+    // 1. Check SHA-256 duplicate across other companies
+    const duplicateHashDoc = await db.document.findFirst({
+      where: {
+        id: { not: doc.id },
+        companyId: { not: payload.companyId },
+        status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
+        OR: [
+          { ocrData: { contains: forensicReport.sha256Hash } },
+          { comments: { contains: forensicReport.sha256Hash } },
+        ],
+      },
+    });
+    if (duplicateHashDoc) {
+      const msg = `DUPLICATE_FILE_HASH: Identical file SHA-256 (${forensicReport.sha256Hash.slice(
+        0,
+        12
+      )}...) was already uploaded under another startup.`;
+      forensicChecks.push({
+        id: 'duplicate_hash',
+        category: 'CROSS_CHECK',
+        label: 'Global File SHA-256 Anti-Duplicate Check',
+        status: 'FAIL',
+        detail: msg,
+      });
+      failureReasons.push(msg);
+    } else {
+      forensicChecks.push({
+        id: 'duplicate_hash',
+        category: 'CROSS_CHECK',
+        label: 'Global File SHA-256 Anti-Duplicate Check',
+        status: 'PASS',
+        detail: 'Unique file SHA-256 fingerprint — no cross-company duplicate file detected.',
+      });
+    }
+
+    // 2. Check extracted statutory documentNumber / GSTIN / PAN / FSSAI / CIN across other companies
+    const candidateIds = Array.from(
+      new Set(
+        [
+          extracted.gstin,
+          extracted.pan,
+          extracted.fssai,
+          extracted.documentNumber,
+          type === 'INCORPORATION' ? extracted.cin : null,
+        ]
+          .filter((v) => v !== null && v !== undefined)
+          .map((v) => String(v).trim().toUpperCase())
+          .filter((v) => v.length >= 6)
+      )
     );
 
-    // Map UI and DB status strings cleanly
-    let finalStatus = 'Verification Failed';
-    if (verificationReport.status === 'VERIFIED') {
-      finalStatus = 'Verified';
-    } else if (verificationReport.status === 'LOW_CONFIDENCE') {
-      finalStatus = 'Low Confidence';
+    let duplicateIdFound: string | null = null;
+    for (const idVal of candidateIds) {
+      const dupDoc = await db.document.findFirst({
+        where: {
+          id: { not: doc.id },
+          companyId: { not: payload.companyId },
+          status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
+          ocrData: { contains: idVal },
+        },
+      });
+      if (dupDoc) {
+        duplicateIdFound = idVal;
+        break;
+      }
     }
 
-    const aiDecisionComments = JSON.stringify(verificationReport);
+    if (duplicateIdFound) {
+      const msg = `DUPLICATE_STATUTORY_ID: Identifier '${duplicateIdFound}' is already registered under another company.`;
+      forensicChecks.push({
+        id: 'duplicate_id',
+        category: 'CROSS_CHECK',
+        label: 'Global Statutory ID Anti-Duplicate Check',
+        status: 'FAIL',
+        detail: msg,
+      });
+      failureReasons.push(msg);
+    } else {
+      forensicChecks.push({
+        id: 'duplicate_id',
+        category: 'CROSS_CHECK',
+        label: 'Global Statutory ID Anti-Duplicate Check',
+        status: 'PASS',
+        detail:
+          candidateIds.length > 0
+            ? `Verified unique statutory ID(s): ${candidateIds.join(', ')}.`
+            : 'No conflicting duplicate identifiers found across startups.',
+      });
+    }
 
-    // Update document status to final decision and store extracted keys
+    // 3. Enforce PAN <-> GSTIN consistency against startup's already-uploaded PAN/GST
+    const normType = type.trim().toUpperCase();
+    const extractedGstin = extracted.gstin ? String(extracted.gstin).trim().toUpperCase() : '';
+    const extractedPan = extracted.pan ? String(extracted.pan).trim().toUpperCase() : '';
+    if (normType === 'GST' && extractedGstin.length === 15 && existingPan) {
+      const embPan = extractedGstin.slice(2, 12);
+      if (embPan !== existingPan) {
+        const msg = `PAN_GSTIN_MISMATCH: GSTIN embedded PAN '${embPan}' does not match startup's uploaded Company PAN '${existingPan}'.`;
+        if (!failureReasons.includes(msg)) {
+          failureReasons.push(msg);
+        }
+        forensicChecks.push({
+          id: 'pan_gstin_binding',
+          category: 'CROSS_CHECK',
+          label: 'Startup PAN ↔ GSTIN Binding',
+          status: 'FAIL',
+          detail: msg,
+        });
+      }
+    } else if (normType === 'PAN' && extractedPan.length === 10 && existingGstin && existingGstin.length === 15) {
+      const embPan = existingGstin.slice(2, 12);
+      if (extractedPan !== embPan) {
+        const msg = `PAN_GSTIN_MISMATCH: Uploaded Company PAN '${extractedPan}' does not match embedded PAN '${embPan}' in existing GSTIN '${existingGstin}'.`;
+        if (!failureReasons.includes(msg)) {
+          failureReasons.push(msg);
+        }
+        forensicChecks.push({
+          id: 'pan_gstin_binding',
+          category: 'CROSS_CHECK',
+          label: 'Startup PAN ↔ GSTIN Binding',
+          status: 'FAIL',
+          detail: msg,
+        });
+      }
+    }
+
+    // Final Verdict Determination
+    const anyFail = forensicChecks.some((c) => c.status === 'FAIL');
+    const finalVerdict: 'AUTHENTIC' | 'FAKE_OR_TAMPERED' = anyFail
+      ? 'FAKE_OR_TAMPERED'
+      : 'AUTHENTIC';
+    const finalStatus: 'PENDING_ADMIN_REVIEW' | 'AUTO_REJECTED' = anyFail
+      ? 'AUTO_REJECTED'
+      : 'PENDING_ADMIN_REVIEW';
+
+    const uniqueReasons = Array.from(new Set(failureReasons));
+
+    const finalForensicReport: DocumentForensicReport = {
+      ...forensicReport,
+      verdict: finalVerdict,
+      recommendedStatus: finalStatus,
+      forensicChecks,
+      failureReasons: uniqueReasons,
+    };
+
+    // Map check results for legacy components (AdminQueue / AdminReviewModal compatibility)
+    const statusById = Object.fromEntries(forensicChecks.map((c) => [c.id, c.status !== 'FAIL']));
+    const legacyChecks = {
+      ocrReadable: statusById.magic_bytes !== false,
+      typeAlignment: statusById.slot_match !== false,
+      patternValid: statusById.id_checksum !== false,
+      companyIdentityMatch:
+        statusById.identity_binding !== false && statusById.pan_gstin_binding !== false,
+      notExpired: statusById.validity_dates !== false,
+      notDuplicate: statusById.duplicate_hash !== false && statusById.duplicate_id !== false,
+    };
+
+    const parsedExpiry =
+      extracted.expiryDate && !Number.isNaN(new Date(String(extracted.expiryDate)).getTime())
+        ? new Date(String(extracted.expiryDate))
+        : null;
+
+    const storedCommentsPayload = JSON.stringify({
+      ...finalForensicReport,
+      step1Status: finalStatus,
+      label:
+        finalStatus === 'PENDING_ADMIN_REVIEW'
+          ? 'Step 1 Passed: Machine Authentic — Awaiting Admin Verification'
+          : 'Machine Rejected — Fake / Tampered / Mismatch',
+      detectedType: finalForensicReport.detectedDocType,
+      expectedType: type,
+      reasons: uniqueReasons,
+      checks: legacyChecks,
+      engineUsed,
+    });
+
+    const storedOcrPayload = JSON.stringify({
+      ...extracted,
+      sha256Hash: finalForensicReport.sha256Hash,
+      storagePath: relativeFilePath,
+      mimeType: detectedMime,
+    });
+
     const updatedDoc = await db.document.update({
       where: { id: doc.id },
       data: {
         status: finalStatus,
-        type: finalStatus === 'Verified' ? ocrResult.documentType : (getExpectedCategoryName(type) || type),
-        ocrData: JSON.stringify(ocrResult.extractedFields),
-        expiryDate: ocrResult.expiryDate,
-        comments: aiDecisionComments,
+        type,
+        ocrData: storedOcrPayload,
+        expiryDate: parsedExpiry,
+        comments: storedCommentsPayload,
       },
     });
 
-    // Add entry to the verification queue marked as SYSTEM_AI auto-verification
+    // Record Step 1 verification outcome; AUTO_REJECTED stays out of Admin pending queue
     await db.verification.create({
       data: {
         documentId: doc.id,
-        status: finalStatus === 'Verified' ? 'VERIFIED' : 'REJECTED',
-        adminId: 'SYSTEM_AI',
-        comments: aiDecisionComments,
+        status: finalStatus === 'PENDING_ADMIN_REVIEW' ? 'PENDING' : 'REJECTED',
+        adminId: 'SYSTEM_MACHINE_STEP1',
+        comments: storedCommentsPayload,
         reviewedAt: new Date(),
       },
     });
 
-    // Recompute compliance score immediately
-    await recalculateComplianceScore(payload.companyId);
+    const passportSummary = await recalculatePassportStatus(payload.companyId);
 
-    const isSuccess = finalStatus === 'Verified';
-    // Notify the startup of the immediate decision
+    const passedStep1 = finalStatus === 'PENDING_ADMIN_REVIEW';
     await db.notification.create({
       data: {
         userId: payload.userId,
-        title: isSuccess ? 'AI Successfully Verified Your Document ✅' : 'AI Detected Issues In Your Document ⚠️',
-        message: isSuccess 
-          ? `Your document ${updatedDoc.name} (type: ${updatedDoc.type}) was successfully verified by the AI automated system with ${verificationReport.confidence}% confidence.` 
-          : `The AI validation engine detected issues in your document ${updatedDoc.name}. Status: ${finalStatus}. Reason: ${verificationReport.reason}`,
-        type: isSuccess ? 'VERIFIED' : 'COMMENT',
+        title: passedStep1
+          ? 'Step 1 Passed: Machine Authentic — Awaiting Admin Review'
+          : 'Step 1 Rejected: Fake / Tampered / Mismatch',
+        message: passedStep1
+          ? `${updatedDoc.name} passed all 6 forensic & statutory checks (${finalForensicReport.analysisLatencyMs} ms) and entered Step 2 Admin Review.`
+          : `${updatedDoc.name} was auto-rejected at Step 1: ${uniqueReasons.join(' ')}`,
+        type: passedStep1 ? 'VERIFIED' : 'COMMENT',
       },
     });
 
-    // Write audit log entry for decision
     await db.auditLog.create({
       data: {
         userId: payload.userId,
         companyId: payload.companyId,
-        action: isSuccess ? 'APPROVE' : 'REJECT',
-        details: `AI Automated Verification complete for ${updatedDoc.name}. Decision: ${finalStatus}. Score: ${verificationReport.confidence}%. Reason: ${verificationReport.reason}.`,
+        action: passedStep1 ? 'VERIFY' : 'REJECT',
+        details: `Step 1 Forensic Verdict for ${updatedDoc.name} (${type}): ${finalVerdict} -> ${finalStatus}. SHA256=${finalForensicReport.sha256Hash.slice(
+          0,
+          16
+        )} (${finalForensicReport.analysisLatencyMs} ms). ${
+          passedStep1 ? 'Queued for Step 2 Admin Verification.' : uniqueReasons.join(' ')
+        }`,
       },
     });
 
-    return NextResponse.json(verificationReport);
+    return NextResponse.json({
+      status: finalStatus,
+      forensicReport: finalForensicReport,
+      step1Report: {
+        ...finalForensicReport,
+        reasons: uniqueReasons,
+      },
+      document: updatedDoc,
+      passportSummary,
+    });
   } catch (error: any) {
     console.error('File upload error:', error);
     return NextResponse.json(
@@ -175,15 +504,34 @@ export async function GET(request: Request) {
     const companyId = searchParams.get('companyId');
 
     let documents: any[] = [];
+    let requiredDocuments: any[] = [];
+    let parsedCin: any = null;
+    let passportSummary: any = null;
 
     if (payload.role === 'STARTUP' && payload.companyId) {
-      documents = await db.document.findMany({
-        where: { companyId: payload.companyId },
-        include: {
-          aiExtraction: true,
-        },
-        orderBy: { createdAt: 'desc' },
-      });
+      const [company, docs] = await Promise.all([
+        db.company.findUnique({
+          where: { id: payload.companyId },
+          include: { passport: true },
+        }),
+        db.document.findMany({
+          where: { companyId: payload.companyId },
+          include: { aiExtraction: true },
+          orderBy: { createdAt: 'desc' },
+        }),
+      ]);
+
+      documents = docs;
+      if (company) {
+        const cinInfo = getRequiredDocumentsForCIN(company.regNumber);
+        parsedCin = cinInfo.parsed;
+        requiredDocuments = cinInfo.requirements;
+        passportSummary = {
+          passportStatus: company.passport?.status || 'PENDING_VERIFICATION',
+          verifiedCount: company.passport?.verifiedCount || 0,
+          requiredCount: company.passport?.requiredCount || cinInfo.requirements.length,
+        };
+      }
     } else if (payload.role === 'ADMIN') {
       documents = await db.document.findMany({
         include: {
@@ -198,7 +546,6 @@ export async function GET(request: Request) {
       });
     } else if (payload.role === 'INSTITUTION' && payload.institutionId) {
       if (companyId) {
-        // Verify this institution is authorized to view this company's documents
         const consentRequest = await db.request.findFirst({
           where: {
             companyId,
@@ -210,136 +557,21 @@ export async function GET(request: Request) {
         if (consentRequest) {
           documents = await db.document.findMany({
             where: { companyId },
-            include: {
-              aiExtraction: true,
-            },
+            include: { aiExtraction: true },
             orderBy: { createdAt: 'desc' },
           });
         }
       }
     }
 
-    return NextResponse.json({ documents });
+    return NextResponse.json({
+      documents,
+      requiredDocuments,
+      parsedCin,
+      passportSummary,
+    });
   } catch (error) {
     console.error('Fetch documents error:', error);
     return NextResponse.json({ message: 'Internal server error' }, { status: 500 });
   }
-}
-
-// Global utility helper to compute and update the compliance score of a startup
-function getBaseCategory(type: string): string {
-  const t = (type || '').toUpperCase();
-  if (t === 'INCORPORATION' || t.includes('INCORPORATION') || t === 'COI') {
-    return 'INCORPORATION';
-  }
-  if (t === 'PAN' || t.includes('PAN CARD') || t === 'PAN CARD') {
-    return 'PAN';
-  }
-  if (t === 'GST' || t.includes('GST CERTIFICATE') || t === 'GST Certificate') {
-    return 'GST';
-  }
-  if (t === 'FSSAI' || t.includes('FSSAI')) {
-    return 'FSSAI';
-  }
-  if (t === 'PASSPORT' || t.includes('PASSPORT')) {
-    return 'PASSPORT';
-  }
-  if (t === 'BANK_PROOF' || t.includes('BANK STATEMENT') || t.includes('BANK_PROOF')) {
-    return 'BANK_PROOF';
-  }
-  if (t === 'KYC' || t.includes('DIR-3') || t.includes('DIRECTOR')) {
-    return 'KYC';
-  }
-  if (t === 'TAX_CERTIFICATE' || t.includes('TAX CERTIFICATE')) {
-    return 'TAX_CERTIFICATE';
-  }
-  if (t === 'BUSINESS_LICENSE' || t.includes('BUSINESS')) {
-    return 'BUSINESS_LICENSE';
-  }
-  if (t === 'FINANCIALS' || t.includes('FINANCIAL')) {
-    return 'FINANCIALS';
-  }
-  return t;
-}
-
-async function recalculateComplianceScore(companyId: string) {
-  // Load all documents of this company ordered by creation date descending
-  const allDocs = await db.document.findMany({
-    where: { companyId },
-    orderBy: { createdAt: 'desc' },
-  });
-
-  // Get the latest document for each base category
-  const latestDocsByBaseCategory = new Map<string, any>();
-  for (const doc of allDocs) {
-    const baseCat = getBaseCategory(doc.type);
-    if (!latestDocsByBaseCategory.has(baseCat)) {
-      latestDocsByBaseCategory.set(baseCat, doc);
-    }
-  }
-
-  // Count total categories uploaded (excluding 'OTHER' if it represents generic spam)
-  const uploadedCategories = Array.from(latestDocsByBaseCategory.keys()).filter(cat => cat !== 'OTHER' && cat !== 'Other');
-  const totalUploaded = uploadedCategories.length;
-
-  // Collect verified categories
-  const verifiedBaseCategories = new Set<string>();
-  for (const [baseCat, doc] of latestDocsByBaseCategory.entries()) {
-    if (baseCat !== 'OTHER' && baseCat !== 'Other' && ['VERIFIED', 'AI_VALIDATED', 'Verified'].includes(doc.status)) {
-      verifiedBaseCategories.add(baseCat);
-    }
-  }
-
-  const totalVerified = verifiedBaseCategories.size;
-
-  // Score = (Verified / max(3, Total Uploaded)) * 100
-  const divider = Math.max(3, totalUploaded);
-  let score = divider > 0 ? Math.round((totalVerified / divider) * 100) : 0;
-  if (score > 100) score = 100;
-
-  // Update Company score
-  const updatedCompany = await db.company.update({
-    where: { id: companyId },
-    data: { complianceScore: score },
-  });
-
-  // Update active passport score
-  await db.compliancePassport.updateMany({
-    where: { companyId },
-    data: {
-      complianceScore: score,
-      status: score >= 80 ? 'TRUSTED' : 'UNTRUSTED',
-      digitalSignature: `SHA256:VERIFIED_HASH_${companyId.slice(0, 8)}_${score}_${Date.now()}`,
-    },
-  });
-
-  // Send "Passport Updated" notification to institutions that have active applications
-  const activeApplications = await db.request.findMany({
-    where: {
-      companyId,
-      status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'ADDITIONAL_DOCUMENTS_REQUESTED', 'PENDING'] }
-    },
-    include: {
-      institution: {
-        include: {
-          user: true
-        }
-      }
-    }
-  });
-
-  for (const app of activeApplications) {
-    if (app.institution?.user) {
-      await db.notification.create({
-        data: {
-          userId: app.institution.user.id,
-          title: 'Passport Updated',
-          message: `${updatedCompany.name} has updated their Compliance Passport (New Score: ${score}%).`,
-          type: 'SHARED',
-        }
-      });
-    }
-  }
-
-  return score;
 }

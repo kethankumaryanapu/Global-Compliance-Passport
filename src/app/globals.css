@@ -1,25 +1,25 @@
 @import "tailwindcss";
 
 :root {
-  --background: #09090b;
-  --foreground: #fafafa;
-  --card: #18181b;
-  --card-foreground: #fafafa;
-  --popover: #09090b;
-  --popover-foreground: #fafafa;
+  --background: #070913;
+  --foreground: #f8fafc;
+  --card: #0c1122;
+  --card-foreground: #f8fafc;
+  --popover: #090d1b;
+  --popover-foreground: #f8fafc;
   --primary: #6366f1;
   --primary-foreground: #ffffff;
-  --secondary: #27272a;
-  --secondary-foreground: #fafafa;
-  --muted: #27272a;
-  --muted-foreground: #a1a1aa;
-  --accent: #27272a;
-  --accent-foreground: #fafafa;
+  --secondary: #151c33;
+  --secondary-foreground: #e2e8f0;
+  --muted: #151c33;
+  --muted-foreground: #94a3b8;
+  --accent: #18213d;
+  --accent-foreground: #f8fafc;
   --destructive: #ef4444;
   --destructive-foreground: #fafafa;
-  --border: #27272a;
-  --input: #27272a;
-  --ring: #d4d4d8;
+  --border: rgba(129, 140, 248, 0.16);
+  --input: rgba(129, 140, 248, 0.18);
+  --ring: #818cf8;
   --radius: 0.75rem;
 }
 
@@ -66,7 +66,12 @@
   --radius-lg: var(--radius);
 }
 
+@theme inline {
+  --font-sans: var(--font-aptos), "Aptos", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
 body {
+  font-family: var(--font-aptos), "Aptos", "Segoe UI", system-ui, -apple-system, sans-serif;
   background-color: var(--background);
   color: var(--foreground);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
@@ -76,10 +81,24 @@ body {
 
 /* Premium glassmorphism effects */
 .glass {
-  background: rgba(24, 24, 27, 0.7);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(12, 17, 34, 0.75);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(129, 140, 248, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.glass-card {
+  background: rgba(12, 17, 34, 0.75);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(129, 140, 248, 0.15);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 32px -12px rgba(2, 5, 18, 0.7);
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.glass-card-interactive:hover {
+  border-color: rgba(129, 140, 248, 0.35);
 }
 
 .light .glass {
@@ -90,10 +109,12 @@ body {
   box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.04);
 }
 
-/* Subtle glowing light source backgrounds */
+/* Subtle obsidian + indigo + emerald ambient backdrop */
 .radial-glow {
-  background: radial-gradient(circle at 50% 0%, rgba(99, 102, 241, 0.15) 0%, transparent 60%),
-              radial-gradient(circle at 10% 100%, rgba(168, 85, 247, 0.06) 0%, transparent 40%);
+  background-color: #070913;
+  background-image:
+    radial-gradient(circle at 88% 8%, rgba(99, 102, 241, 0.08) 0%, transparent 48%),
+    radial-gradient(circle at 12% 92%, rgba(16, 185, 129, 0.05) 0%, transparent 46%);
 }
 
 .light .radial-glow {
@@ -125,11 +146,11 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: transparent;
+  background: rgba(7, 9, 19, 0.35);
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(129, 140, 248, 0.22);
   border-radius: 9999px;
 }
 
@@ -138,33 +159,11 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(129, 140, 248, 0.4);
 }
 
 .light ::-webkit-scrollbar-thumb:hover {
   background: rgba(0, 0, 0, 0.2);
-}
-
-/* Hero hover zoom effect */
-.hero-container {
-  position: relative;
-  overflow: hidden;
-}
-
-.hero-bg-wrapper {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
-  transition: transform 1.8s cubic-bezier(0.16, 1, 0.3, 1);
-  background-size: cover;
-  background-position: center;
-}
-
-.hero-container:hover .hero-bg-wrapper {
-  transform: scale(1.05); /* very little zoom */
 }
 
 /* Floating card animations */

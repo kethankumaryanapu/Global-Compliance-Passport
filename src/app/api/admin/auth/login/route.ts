@@ -1,27 +1,48 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { verifyPassword, signToken } from '@/lib/auth';
+import {
+  verifyPassword,
+  signToken,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_OPTIONS,
+} from '@/lib/auth';
 
 export async function POST(request: Request) {
   try {
     const body = await request.json();
     const { email, password } = body;
 
-    if (!email || !password) {
-      return NextResponse.json({ message: 'Email and password are required.' }, { status: 400 });
-    }
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = String(password || '');
 
-    const normalizedEmail = email.toLowerCase().trim();
-    if (normalizedEmail !== 'admin@123' || password !== 'admin123') {
-      return NextResponse.json({ message: 'Invalid administrative email or password.' }, { status: 401 });
+    if (!normalizedEmail || !rawPassword) {
+      return NextResponse.json({ message: 'Email and password are required.' }, { status: 400 });
     }
 
     const user = await db.user.findUnique({
       where: { email: normalizedEmail },
     });
 
-    if (!user || user.role !== 'ADMIN') {
-      return NextResponse.json({ message: 'Access denied: Administrative account not found.' }, { status: 401 });
+    if (!user) {
+      return NextResponse.json(
+        { message: 'Administrative account not found for that email.' },
+        { status: 401 }
+      );
+    }
+
+    if (user.role !== 'ADMIN') {
+      return NextResponse.json(
+        { message: 'Access denied: Account does not hold Administrator privileges.' },
+        { status: 401 }
+      );
+    }
+
+    const passwordValid = await verifyPassword(rawPassword, user.passwordHash);
+    if (!passwordValid) {
+      return NextResponse.json(
+        { message: 'Invalid administrative password.' },
+        { status: 401 }
+      );
     }
 
     // Sign Administrative JWT Cookie
@@ -34,6 +55,7 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       message: 'Administrative authorization success.',
+      token,
       user: {
         id: user.id,
         email: user.email,
@@ -42,13 +64,7 @@ export async function POST(request: Request) {
       },
     });
 
-    response.cookies.set('session', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: '/',
-    });
+    response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
 
     return response;
   } catch (error: any) {

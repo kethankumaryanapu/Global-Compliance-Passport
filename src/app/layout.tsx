@@ -1,13 +1,20 @@
 import type { Metadata } from 'next';
-import { Outfit } from 'next/font/google';
+import localFont from 'next/font/local';
 import { AppProvider } from '@/context/AppContext';
 import { Toaster } from 'sonner';
 import './globals.css';
 
-const outfit = Outfit({
-  subsets: ['latin'],
+const aptos = localFont({
+  src: [
+    { path: './fonts/Aptos-Light.ttf', weight: '300', style: 'normal' },
+    { path: './fonts/Aptos-Regular.ttf', weight: '400', style: 'normal' },
+    { path: './fonts/Aptos-Italic.ttf', weight: '400', style: 'italic' },
+    { path: './fonts/Aptos-Bold.ttf', weight: '700', style: 'normal' },
+    { path: './fonts/Aptos-BoldItalic.ttf', weight: '700', style: 'italic' },
+  ],
+  variable: '--font-aptos',
   display: 'swap',
-  variable: '--font-outfit',
+  fallback: ['Aptos', 'Segoe UI', 'system-ui', 'sans-serif'],
 });
 
 export const metadata: Metadata = {
@@ -34,9 +41,9 @@ export default function RootLayout({
     <html
       lang="en"
       suppressHydrationWarning
-      className={`${outfit.variable} h-full antialiased`}
+      className={`${aptos.variable} ${aptos.className} h-full antialiased`}
     >
-      <body className="min-h-full font-sans antialiased bg-background text-foreground transition-colors duration-300">
+      <body className={`${aptos.className} min-h-full font-sans antialiased bg-background text-foreground transition-colors duration-300`}>
         <AppProvider>
           {children}
           <Toaster position="top-right" theme="dark" closeButton richColors />

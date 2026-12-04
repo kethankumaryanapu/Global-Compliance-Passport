@@ -1,26 +1,54 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { verifyPassword, signToken } from '@/lib/auth';
+import {
+  verifyPassword,
+  signToken,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_OPTIONS,
+} from '@/lib/auth';
+import { ensureCompanySyncedWithFastAPI } from '@/lib/gcpPassportSync';
 
 export async function POST(request: Request) {
   try {
     const { email, password } = await request.json();
 
-    if (!email || !password) {
+    const normalizedEmail = String(email || '').trim().toLowerCase();
+    const rawPassword = String(password || '');
+
+    if (!normalizedEmail || !rawPassword) {
       return NextResponse.json({ message: 'Email and password are required.' }, { status: 400 });
     }
 
     // Query user and load details depending on role
     const user = await db.user.findUnique({
-      where: { email },
+      where: { email: normalizedEmail },
       include: {
-        company: true,
+        company: {
+          include: { passport: true },
+        },
         institution: true,
       },
     });
 
-    if (!user || !(await verifyPassword(password, user.passwordHash))) {
-      return NextResponse.json({ message: 'Invalid email or password.' }, { status: 401 });
+    if (!user) {
+      return NextResponse.json(
+        { message: 'No account found with that email address.' },
+        { status: 401 }
+      );
+    }
+
+    const passwordValid = await verifyPassword(rawPassword, user.passwordHash);
+    if (!passwordValid) {
+      return NextResponse.json(
+        { message: 'Incorrect password. Please check your password and try again.' },
+        { status: 401 }
+      );
+    }
+
+    // Auto-heal Prisma <-> FastAPI sync for Startup accounts
+    let syncedGcpStartupId = user.company?.gcpStartupId || null;
+    if (user.role === 'STARTUP' && user.company) {
+      syncedGcpStartupId = await ensureCompanySyncedWithFastAPI(user.company.id);
     }
 
     // Build JWT payload
@@ -31,7 +59,8 @@ export async function POST(request: Request) {
       name: user.name,
       companyId: user.company?.id || null,
       companyName: user.company?.name || null,
-      complianceScore: user.company?.complianceScore || 0,
+      regNumber: user.company?.regNumber || null,
+      passportStatus: user.company?.passport?.status || 'PENDING_VERIFICATION',
       institutionId: user.institution?.id || null,
     };
 
@@ -39,26 +68,23 @@ export async function POST(request: Request) {
 
     const response = NextResponse.json({
       message: 'Login successful',
+      token,
       user: {
         id: user.id,
         email: user.email,
         role: user.role,
         name: user.name,
-        companyId: user.company?.id,
-        companyName: user.company?.name,
-        complianceScore: user.company?.complianceScore,
-        institutionId: user.institution?.id,
+        companyId: user.company?.id || null,
+        companyName: user.company?.name || null,
+        regNumber: user.company?.regNumber || null,
+        passportStatus: user.company?.passport?.status || 'PENDING_VERIFICATION',
+        gcpStartupId: syncedGcpStartupId,
+        institutionId: user.institution?.id || null,
       },
     });
 
-    // Save token as a secure cookie
-    response.cookies.set('session', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 24, // 24 hours
-      path: '/',
-    });
+    // Save token as a persistent 7-day HTTP-only cookie
+    response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
 
     return response;
   } catch (error) {

@@ -1,6 +1,13 @@
 import { NextResponse } from 'next/server';
 import { db } from '@/lib/db';
-import { hashPassword } from '@/lib/auth';
+import {
+  hashPassword,
+  signToken,
+  SESSION_COOKIE_NAME,
+  SESSION_COOKIE_OPTIONS,
+} from '@/lib/auth';
+import { ensureCompanySyncedWithFastAPI } from '@/lib/gcpPassportSync';
+import { getRequiredDocumentsForCIN } from '@/lib/cinParser';
 
 export async function POST(request: Request) {
   try {
@@ -12,78 +19,161 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Missing required credentials' }, { status: 400 });
     }
 
-    // Verify unique user email
-    const existingUser = await db.user.findUnique({ where: { email } });
-    if (existingUser) {
-      return NextResponse.json({ message: 'Email address already in use' }, { status: 400 });
+    const normalizedEmail = String(email).trim().toLowerCase();
+    const normalizedName = String(name).trim();
+    const normalizedRole = String(role).trim().toUpperCase();
+    const normalizedRegNumber = regNumber ? String(regNumber).trim().toUpperCase() : '';
+    const normalizedCompanyName = companyName ? String(companyName).trim() : '';
+
+    if (!['STARTUP', 'INSTITUTION'].includes(normalizedRole)) {
+      return NextResponse.json(
+        { message: 'Invalid role. Must be STARTUP or INSTITUTION.' },
+        { status: 400 }
+      );
     }
 
-    const passwordHash = await hashPassword(password);
+    if (normalizedRole === 'STARTUP' && (!normalizedCompanyName || !normalizedRegNumber)) {
+      return NextResponse.json(
+        { message: 'Company name and registration number are required.' },
+        { status: 400 }
+      );
+    }
 
-    // Register User within a database transaction
-    const user = await db.$transaction(async (tx) => {
-      const u = await tx.user.create({
+    // Verify unique user email
+    const existingUser = await db.user.findUnique({ where: { email: normalizedEmail } });
+    if (existingUser) {
+      return NextResponse.json({ message: 'Email address already in use' }, { status: 409 });
+    }
+
+    if (normalizedRole === 'STARTUP') {
+      const existingCompany = await db.company.findUnique({
+        where: { regNumber: normalizedRegNumber },
+      });
+      if (existingCompany) {
+        return NextResponse.json(
+          { message: 'This registration number is already registered.' },
+          { status: 409 }
+        );
+      }
+    }
+
+    const passwordHash = await hashPassword(String(password));
+
+    const cinChecklist =
+      normalizedRole === 'STARTUP' && normalizedRegNumber
+        ? getRequiredDocumentsForCIN(normalizedRegNumber)
+        : null;
+
+    // Register User, Company/Institution, and Passport atomically
+    const result = await db.$transaction(async (tx) => {
+      const user = await tx.user.create({
         data: {
-          email,
+          email: normalizedEmail,
           passwordHash,
-          name,
-          role,
+          name: normalizedName,
+          role: normalizedRole,
         },
       });
 
-      if (role === 'STARTUP') {
-        if (!companyName || !regNumber) {
-          throw new Error('Company name and registration number are required.');
-        }
+      let company: {
+        id: string;
+        name: string;
+        regNumber: string;
+      } | null = null;
+      let passportStatus: string | null = null;
+      let institution: { id: string } | null = null;
 
-        const existingCompany = await tx.company.findUnique({
-          where: { regNumber },
-        });
-        if (existingCompany) {
-          throw new Error('This registration number is already registered.');
-        }
-
-        // Initialize company entry
-        const company = await tx.company.create({
+      if (normalizedRole === 'STARTUP') {
+        const createdCompany = await tx.company.create({
           data: {
-            name: companyName,
-            regNumber,
-            userId: u.id,
-            complianceScore: 0,
+            name: normalizedCompanyName,
+            regNumber: normalizedRegNumber,
+            industry: cinChecklist?.parsed.industrySector || undefined,
+            country: body.country || 'India',
+            userId: user.id,
           },
         });
+        company = createdCompany;
 
-        // Initialize empty CompliancePassport record
+        const requiredCount = cinChecklist?.requirements.length || 5;
+        passportStatus = 'PENDING_VERIFICATION';
+
         await tx.compliancePassport.create({
           data: {
             passportId: `GCP-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(
               1000 + Math.random() * 9000
             )}`,
-            companyId: company.id,
-            complianceScore: 0,
-            status: 'UNTRUSTED',
-            qrCode: 'MOCK_QR_CODE_DATA',
-            digitalSignature: 'SHA256:INITIAL_NOT_VERIFIED',
-            expiresAt: new Date(new Date().getFullYear() + 1, new Date().getMonth(), new Date().getDate()),
+            companyId: createdCompany.id,
+            status: passportStatus,
+            verifiedCount: 0,
+            requiredCount,
+            qrCode: `GCP:PENDING:${normalizedRegNumber}`,
+            digitalSignature: 'SHA256:PENDING_ADMIN_VERIFICATION',
+            expiresAt: new Date(
+              new Date().getFullYear() + 1,
+              new Date().getMonth(),
+              new Date().getDate()
+            ),
           },
         });
-      } else if (role === 'INSTITUTION') {
-        await tx.institution.create({
+      } else if (normalizedRole === 'INSTITUTION') {
+        institution = await tx.institution.create({
           data: {
-            name: institutionName || name,
-            description: description || '',
-            userId: u.id,
+            name: String(institutionName || normalizedName).trim(),
+            description: String(description || '').trim(),
+            userId: user.id,
           },
         });
       }
 
-      return u;
+      return { user, company, passportStatus, institution };
     });
 
-    return NextResponse.json(
-      { message: 'User registered successfully!', userId: user.id },
+    // Sync new startup to FastAPI microservice and persist gcpStartupId
+    let gcpStartupId: string | null = null;
+    if (normalizedRole === 'STARTUP' && result.company) {
+      gcpStartupId = await ensureCompanySyncedWithFastAPI(result.company.id);
+    }
+
+    const tokenPayload = {
+      userId: result.user.id,
+      email: result.user.email,
+      role: result.user.role,
+      name: result.user.name,
+      companyId: result.company?.id || null,
+      companyName: result.company?.name || null,
+      regNumber: result.company?.regNumber || null,
+      passportStatus: result.passportStatus || 'PENDING_VERIFICATION',
+      institutionId: result.institution?.id || null,
+    };
+
+    const token = await signToken(tokenPayload);
+
+    const response = NextResponse.json(
+      {
+        message: 'User registered successfully!',
+        userId: result.user.id,
+        gcpStartupId,
+        requiredDocuments: cinChecklist?.requirements || [],
+        token,
+        user: {
+          id: result.user.id,
+          email: result.user.email,
+          role: result.user.role,
+          name: result.user.name,
+          companyId: result.company?.id || null,
+          companyName: result.company?.name || null,
+          regNumber: result.company?.regNumber || null,
+          passportStatus: result.passportStatus || 'PENDING_VERIFICATION',
+          gcpStartupId,
+          institutionId: result.institution?.id || null,
+        },
+      },
       { status: 201 }
     );
+
+    response.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
+    return response;
   } catch (error: any) {
     console.error('Signup error:', error);
     return NextResponse.json(

@@ -1,20 +1,20 @@
 'use client';
 
-import { ShieldCheck, Landmark, FileText, CheckCircle, Clock, AlertTriangle, Sparkles, Activity } from 'lucide-react';
-import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar, Cell } from 'recharts';
+import Link from 'next/link';
+import { ShieldCheck, Landmark, Clock, AlertTriangle, Sparkles, Activity, ArrowUpRight } from 'lucide-react';
+import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
 
 interface AdminOverviewProps {
   stats: {
     totalCompanies: number;
     verifiedCompanies: number;
     pendingVerification: number;
+    pendingStartupsCount?: number;
     rejectedDocuments: number;
     totalInstitutions: number;
     passportsIssued: number;
     uploadedToday: number;
     expiringSoon: number;
-    avgComplianceScore: number;
-    avgAiConfidence: number;
   };
   charts: {
     docTypeDistribution: any[];
@@ -25,19 +25,70 @@ interface AdminOverviewProps {
 
 export default function AdminOverview({ stats, charts }: AdminOverviewProps) {
   const kpis = [
-    { title: 'Registered Startups', value: stats.totalCompanies, subtext: 'Total companies onboarding', icon: ShieldCheck, color: 'text-indigo-400' },
-    { title: 'Passports Issued', value: stats.passportsIssued, subtext: 'Trusted active credentials', icon: FileCheckIndicator, color: 'text-emerald-400' },
-    { title: 'Pending Review', value: stats.pendingVerification, subtext: 'Document verifications queue', icon: Clock, color: 'text-amber-400' },
-    { title: 'Expiring Soon', value: stats.expiringSoon, subtext: 'Renewals within 90 days', icon: AlertTriangle, color: stats.expiringSoon > 0 ? 'text-rose-400 animate-pulse' : 'text-zinc-500' },
-    { title: 'Partner Institutions', value: stats.totalInstitutions, subtext: 'Banks, VCs and Gateways', icon: Landmark, color: 'text-purple-400' },
-    { title: 'Average Compliance', value: `${stats.avgComplianceScore}%`, subtext: 'Standard score average', icon: Activity, color: 'text-sky-400' },
+    {
+      title: 'Registered Startups',
+      value: stats.totalCompanies,
+      subtext: 'Total companies onboarding',
+      icon: ShieldCheck,
+      color: 'text-indigo-300',
+      glow: 'via-indigo-400/70',
+      href: '/admin/startups',
+    },
+    {
+      title: 'Passports Issued',
+      value: stats.passportsIssued,
+      subtext: 'Verified active credentials',
+      icon: FileCheckIndicator,
+      color: 'text-emerald-300',
+      glow: 'via-emerald-400/70',
+      href: '/admin/passports',
+    },
+    {
+      title: 'Pending Review',
+      value: stats.pendingVerification,
+      subtext:
+        typeof stats.pendingStartupsCount === 'number' && stats.pendingStartupsCount > 0
+          ? `${stats.pendingStartupsCount} startup(s) awaiting Step 2`
+          : 'Document verifications queue',
+      icon: Clock,
+      color: 'text-amber-300',
+      glow: 'via-amber-400/70',
+      href: '/admin/verify',
+    },
+    {
+      title: 'Expiring Soon',
+      value: stats.expiringSoon,
+      subtext: 'Renewals within 90 days',
+      icon: AlertTriangle,
+      color: stats.expiringSoon > 0 ? 'text-rose-400 animate-pulse' : 'text-slate-400',
+      glow: stats.expiringSoon > 0 ? 'via-rose-400/70' : 'via-indigo-400/40',
+      href: '/admin/verify',
+    },
+    {
+      title: 'Partner Institutions',
+      value: stats.totalInstitutions,
+      subtext: 'Banks, VCs and Gateways',
+      icon: Landmark,
+      color: 'text-purple-300',
+      glow: 'via-purple-400/70',
+      href: '/admin/dashboard?tab=institutions',
+    },
+    {
+      title: 'Verification Rate',
+      value: `${stats.verifiedCompanies}/${stats.totalCompanies}`,
+      subtext: 'Verified Compliance Passports',
+      icon: Activity,
+      color: 'text-sky-300',
+      glow: 'via-sky-400/70',
+      href: '/admin/passports',
+    },
   ];
 
   return (
     <div className="space-y-8 animate-in fade-in duration-300">
       {/* Upper badge */}
-      <div className="bg-primary/10 border border-primary/20 px-4 py-2.5 rounded-2xl flex items-center space-x-3 w-fit text-xs font-semibold text-primary">
-        <Sparkles className="h-4 w-4" />
+      <div className="bg-indigo-500/10 border border-indigo-400/25 px-4 py-2.5 rounded-2xl flex items-center space-x-3 w-fit text-sm font-semibold text-indigo-200">
+        <Sparkles className="h-4 w-4 text-indigo-300" />
         <span>TCA Authority Console Online — Auditing Reusable Corporate Passports</span>
       </div>
 
@@ -46,23 +97,33 @@ export default function AdminOverview({ stats, charts }: AdminOverviewProps) {
         {kpis.map((kpi) => {
           const Icon = kpi.icon;
           return (
-            <div
+            <Link
               key={kpi.title}
-              className="bg-card/40 border border-border/40 rounded-3xl p-6 relative overflow-hidden transition-all hover:border-primary/30"
+              href={kpi.href}
+              className="group glass-card glass-card-interactive rounded-3xl p-6 relative overflow-hidden hover:-translate-y-0.5 block"
             >
+              <div
+                className={`absolute inset-x-6 top-0 h-[1.5px] bg-gradient-to-r from-transparent ${kpi.glow} to-transparent`}
+              />
               <div className="flex justify-between items-start">
                 <div className="space-y-1">
-                  <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <span className="text-xs font-semibold text-slate-400 uppercase tracking-wider">
                     {kpi.title}
                   </span>
-                  <p className="text-3xl font-extrabold text-foreground tracking-tight">{kpi.value}</p>
+                  <p className="text-3xl font-extrabold text-slate-50 tracking-tight">{kpi.value}</p>
                 </div>
-                <div className={`p-3 rounded-2xl bg-zinc-900/40 border border-border/40 ${kpi.color}`}>
+                <div className={`p-3 rounded-2xl bg-[#070b18]/80 border border-indigo-400/20 ${kpi.color}`}>
                   <Icon className="h-5 w-5" />
                 </div>
               </div>
-              <p className="text-xs text-muted-foreground mt-3">{kpi.subtext}</p>
-            </div>
+              <div className="flex items-center justify-between mt-3">
+                <p className="text-sm text-slate-400">{kpi.subtext}</p>
+                <span className="inline-flex items-center text-xs font-bold text-indigo-300 opacity-75 group-hover:opacity-100 transition-opacity">
+                  Open
+                  <ArrowUpRight className="h-3 w-3 ml-0.5" />
+                </span>
+              </div>
+            </Link>
           );
         })}
       </div>
@@ -70,10 +131,10 @@ export default function AdminOverview({ stats, charts }: AdminOverviewProps) {
       {/* Charts section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Registration Chart */}
-        <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
+        <div className="glass-card rounded-3xl p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-foreground">Startup Growth</h3>
-            <p className="text-[10px] text-muted-foreground">Monthly onboarding index</p>
+            <h3 className="text-base font-bold text-foreground">Startup Growth</h3>
+            <p className="text-xs text-muted-foreground">Monthly onboarding index</p>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -102,10 +163,10 @@ export default function AdminOverview({ stats, charts }: AdminOverviewProps) {
         </div>
 
         {/* Uploads Chart */}
-        <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
+        <div className="glass-card rounded-3xl p-6 space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-foreground">Document Activity</h3>
-            <p className="text-[10px] text-muted-foreground">Daily upload logs</p>
+            <h3 className="text-base font-bold text-foreground">Document Activity</h3>
+            <p className="text-xs text-muted-foreground">Daily upload logs</p>
           </div>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">

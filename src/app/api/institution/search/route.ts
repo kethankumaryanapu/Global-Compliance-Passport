@@ -22,10 +22,8 @@ export async function GET(request: Request) {
 
     const industry = searchParams.get('industry') || undefined;
     const country = searchParams.get('country') || undefined;
-    const minScore = searchParams.get('minScore') ? parseInt(searchParams.get('minScore')!) : undefined;
     const passportStatus = searchParams.get('passportStatus') || undefined;
 
-    // Build the query filter
     const whereClause: any = {
       AND: [
         {
@@ -44,9 +42,6 @@ export async function GET(request: Request) {
     if (country) {
       whereClause.AND.push({ country });
     }
-    if (minScore !== undefined) {
-      whereClause.AND.push({ complianceScore: { gte: minScore } });
-    }
     if (passportStatus) {
       whereClause.AND.push({ passport: { status: passportStatus } });
     }
@@ -57,7 +52,6 @@ export async function GET(request: Request) {
         id: true,
         name: true,
         regNumber: true,
-        complianceScore: true,
         logo: true,
         address: true,
         industry: true,
@@ -66,6 +60,8 @@ export async function GET(request: Request) {
           select: {
             passportId: true,
             status: true,
+            verifiedCount: true,
+            requiredCount: true,
             generatedAt: true,
             expiresAt: true,
             digitalSignature: true,

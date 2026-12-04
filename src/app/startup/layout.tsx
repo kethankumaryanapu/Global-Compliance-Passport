@@ -7,9 +7,9 @@ export default function StartupLayout({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="flex h-screen overflow-hidden bg-[#070913]">
       {/* Shared Dashboard Sidebar */}
-      <Suspense fallback={<div className="w-64 bg-card/60 dark:bg-zinc-950/60 border-r border-border/40 h-screen shrink-0" />}>
+      <Suspense fallback={<div className="w-[272px] bg-[#070913]/95 border-r border-indigo-400/15 h-screen shrink-0" />}>
         <Sidebar />
       </Suspense>
       

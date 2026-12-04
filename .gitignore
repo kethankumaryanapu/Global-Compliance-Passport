@@ -57,5 +57,8 @@ venv/
 *.db
 *.sqlite3
 
+# Uploaded compliance artifacts
+/storage/uploads/
+/public/uploads/
 
 environment.env

@@ -1,6 +1,6 @@
 datasource db {
   provider = "sqlite"
-  url      = "file:./dev.db"
+  url      = env("DATABASE_URL")
 }
 
 generator client {
@@ -27,7 +27,7 @@ model Company {
   id              String             @id @default(uuid())
   name            String
   regNumber       String             @unique
-  complianceScore Int                @default(0)
+  gcpStartupId    String?
   logo            String?
   address         String?
   industry        String?
@@ -49,6 +49,8 @@ model Document {
   name           String
   type           String         // "GST", "PAN", "INCORPORATION", "FSSAI", "TAX_CERTIFICATE", "BUSINESS_LICENSE", "FINANCIALS", "KYC", "BANK_PROOF", "PASSPORT", "OTHER"
   url            String
+  filePath       String?        // Relative storage path, e.g. storage/uploads/<companyId>/<docId>_file.png
+  mimeType       String?        // Canonical MIME type, e.g. image/png, image/jpeg, application/pdf
   status         String         // "UPLOADED", "PROCESSING", "VERIFIED", "REJECTED", "EXPIRED"
   version        Int            @default(1)
   ocrData        String         // JSON String of extracted fields
@@ -88,16 +90,21 @@ model Verification {
 }
 
 model CompliancePassport {
-  id               String   @id @default(uuid())
-  passportId       String   @unique // GCP-XXXX-XXXX
-  companyId        String   @unique
-  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  complianceScore  Int
-  status           String   // "TRUSTED", "UNTRUSTED"
-  qrCode           String   // SVG path data or text representation
-  digitalSignature String
-  generatedAt      DateTime @default(now())
-  expiresAt        DateTime
+  id                    String   @id @default(uuid())
+  passportId            String   @unique // GCP-XXXX-XXXX
+  companyId             String   @unique
+  company               Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  status                String   @default("PENDING_VERIFICATION") // "VERIFIED", "PENDING_VERIFICATION", "REVOKED"
+  verifiedCount         Int      @default(0)
+  requiredCount         Int      @default(0)
+  qrCode                String   // SVG path data or text representation
+  digitalSignature      String
+  vcId                  String?
+  w3cVcJson             String?
+  signatureAlgorithm    String?
+  verificationLatencyMs Float?
+  generatedAt           DateTime @default(now())
+  expiresAt             DateTime
 }
 
 model Institution {
@@ -130,6 +137,9 @@ model Request {
   additionalNotes       String?
   sharePassport         Boolean     @default(true)
   additionalDocsRequest String?
+  shareTokenId          String?
+  shareToken            String?
+  disclosedFields       String?
 }
 
 model AuditLog {

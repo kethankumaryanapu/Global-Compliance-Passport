@@ -70,14 +70,14 @@ export default function AdminInstitutions({ institutions, onActionComplete }: Ad
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Search institutions by corporate email or name..."
-          className="bg-transparent text-xs outline-none text-foreground w-full"
+          className="bg-transparent text-sm outline-none text-foreground w-full"
         />
       </div>
 
       {/* Grid of Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {filteredInsts.length === 0 ? (
-          <p className="col-span-3 text-center text-xs text-muted-foreground py-10">
+          <p className="col-span-3 text-center text-sm text-muted-foreground py-10">
             No institutions matching the filter.
           </p>
         ) : (
@@ -98,19 +98,19 @@ export default function AdminInstitutions({ institutions, onActionComplete }: Ad
                   {/* Card Header */}
                   <div className="flex justify-between items-start">
                     <div className="space-y-1 max-w-[160px]">
-                      <h4 className="text-sm font-bold text-foreground truncate" title={inst.name}>
+                      <h4 className="text-base font-bold text-foreground truncate" title={inst.name}>
                         {inst.name}
                       </h4>
-                      <p className="text-[9px] text-muted-foreground font-mono truncate">{inst.user?.email}</p>
+                      <p className="text-xs text-muted-foreground font-mono truncate">{inst.user?.email}</p>
                     </div>
 
                     {isSuspended ? (
-                      <span className="bg-rose-500/10 border border-rose-500/20 text-rose-500 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
+                      <span className="bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
                         <ShieldAlert className="h-3 w-3 mr-1" />
                         Suspended
                       </span>
                     ) : (
-                      <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
+                      <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-bold px-2 py-0.5 rounded-full flex items-center shrink-0">
                         <ShieldCheck className="h-3 w-3 mr-1" />
                         Active
                       </span>
@@ -118,23 +118,23 @@ export default function AdminInstitutions({ institutions, onActionComplete }: Ad
                   </div>
 
                   {/* Description */}
-                  <p className="text-xs text-muted-foreground leading-relaxed line-clamp-2">
+                  <p className="text-sm text-muted-foreground leading-relaxed line-clamp-2">
                     {displayDesc}
                   </p>
                 </div>
 
                 {/* Rating & Action parameters */}
                 <div className="space-y-4 border-t border-border/20 pt-4 mt-auto">
-                  <div className="flex justify-between items-center text-xs">
+                  <div className="flex justify-between items-center text-sm">
                     <span className="text-zinc-500">Access Requests:</span>
                     <span className="font-extrabold text-indigo-400">{inst.requests?.length || 0} sent</span>
                   </div>
 
                   {/* Actions buttons */}
-                  <div className="flex gap-2 text-[10px]">
+                  <div className="flex gap-2 text-xs">
                     <button
                       onClick={() => handleStatusToggle(inst.id, isSuspended)}
-                      className={`flex-1 inline-flex items-center justify-center h-8 font-bold rounded-xl transition-all border ${
+                      className={`flex-1 inline-flex items-center justify-center h-9 font-bold rounded-xl transition-all border ${
                         isSuspended
                           ? 'border-emerald-500/20 text-emerald-400 bg-emerald-500/5 hover:bg-emerald-500/10'
                           : 'border-rose-500/20 text-rose-400 bg-rose-500/5 hover:bg-rose-500/10'
@@ -144,7 +144,7 @@ export default function AdminInstitutions({ institutions, onActionComplete }: Ad
                     </button>
                     <button
                       onClick={() => handleDelete(inst.id)}
-                      className="inline-flex items-center justify-center px-3 h-8 font-bold text-rose-500 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition-all"
+                      className="inline-flex items-center justify-center px-3 h-9 font-bold text-rose-500 bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/20 rounded-xl transition-all"
                       title="Delete profile"
                     >
                       <Trash2 className="h-3.5 w-3.5" />

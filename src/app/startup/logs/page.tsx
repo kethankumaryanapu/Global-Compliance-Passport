@@ -95,25 +95,25 @@ export default function StartupLogs() {
       {/* Title */}
       <div className="space-y-1">
         <h1 className="text-3xl font-extrabold tracking-tight">Audit Logs</h1>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           A tamper-proof ledger tracking all document uploads, compliance evaluations, and credential sharing approvals
         </p>
       </div>
 
       {/* Search Filter Bar */}
-      <div className="flex bg-card/40 border border-border/40 rounded-2xl p-2 items-center gap-2 max-w-md shrink-0">
-        <Search className="h-4 w-4 text-muted-foreground/60 ml-2" />
+      <div className="flex glass-card rounded-2xl p-2 items-center gap-2 max-w-md shrink-0">
+        <Search className="h-4 w-4 text-indigo-300/70 ml-2" />
         <input
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
           placeholder="Filter by action, details, or user..."
-          className="bg-transparent text-xs w-full outline-none text-foreground"
+          className="bg-transparent text-sm w-full outline-none text-slate-100"
         />
       </div>
 
       {/* Logs Timeline Wrapper */}
-      <div className="bg-card/40 border border-border/40 rounded-3xl p-6 relative">
+      <div className="glass-card rounded-3xl p-6 relative">
         {loading ? (
           <div className="space-y-3 py-10">
             <div className="h-10 bg-border/25 rounded-xl animate-pulse" />
@@ -123,8 +123,8 @@ export default function StartupLogs() {
           <div className="text-center py-16 text-muted-foreground space-y-3">
             <History className="h-12 w-12 mx-auto text-muted-foreground/30 animate-float" />
             <div>
-              <p className="text-sm font-semibold">No Logs Found</p>
-              <p className="text-xs mt-1">Activities regarding uploads and consents will appear here</p>
+              <p className="text-base font-semibold">No Logs Found</p>
+              <p className="text-sm mt-1">Activities regarding uploads and consents will appear here</p>
             </div>
           </div>
         ) : (
@@ -137,19 +137,19 @@ export default function StartupLogs() {
                 </div>
 
                 {/* Timeline details content */}
-                <div className="flex-1 space-y-1 bg-zinc-900/10 border border-border/10 p-4 rounded-2xl">
+                <div className="flex-1 space-y-1 bg-[#070b18]/70 border border-indigo-400/15 p-4 rounded-2xl">
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-1">
-                    <span className="text-xs font-bold text-foreground capitalize flex items-center">
+                    <span className="text-sm font-bold text-foreground capitalize flex items-center">
                       Action: {log.action.toLowerCase()}
                     </span>
-                    <span className="text-[10px] text-muted-foreground font-semibold">
+                    <span className="text-xs text-muted-foreground font-semibold">
                       {new Date(log.createdAt).toLocaleString()}
                     </span>
                   </div>
 
-                  <p className="text-xs text-muted-foreground leading-relaxed">{log.details}</p>
+                  <p className="text-sm text-muted-foreground leading-relaxed">{log.details}</p>
 
-                  <div className="flex items-center space-x-2 text-[10px] text-muted-foreground pt-1">
+                  <div className="flex items-center space-x-2 text-xs text-muted-foreground pt-1">
                     <User className="h-3.5 w-3.5" />
                     <span>Operator: {log.user?.name || 'System Auto-Processor'} ({log.user?.email || 'API Agent'})</span>
                   </div>

@@ -1,315 +1,1170 @@
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
 
 const prisma = new PrismaClient();
 
-const countriesData = [
-  {
-    country: "India",
-    rules: JSON.stringify({
-      requiredDocuments: ["GST", "PAN", "INCORPORATION", "TAX_CERTIFICATE"],
-      regulatoryBody: "Ministry of Corporate Affairs (MCA) & GST Council",
-      description: "Indian business compliance requires structural incorporation documents and tax identification.",
-      guidelines: {
-        GST: "Goods and Services Tax identification number (GSTIN) is 15 characters long.",
-        PAN: "Permanent Account Number (PAN) is a 10-digit alphanumeric identifier.",
-        INCORPORATION: "Certificate of Incorporation (CoI) issued by ROC with a valid Corporate Identity Number (CIN).",
-        TAX_CERTIFICATE: "Income Tax registration certificate or recent tax returns."
-      },
-      estimatedTimeline: "10-15 business days"
-    })
-  },
-  {
-    country: "USA",
-    rules: JSON.stringify({
-      requiredDocuments: ["BUSINESS_LICENSE", "TAX_CERTIFICATE", "DIRECTOR_KYC", "BANK_PROOF"],
-      regulatoryBody: "Internal Revenue Service (IRS) & State Secretary of State",
-      description: "US business compliance requires federal EIN registration and state level business authorization.",
-      guidelines: {
-        BUSINESS_LICENSE: "State level filing certificate or operating business license.",
-        TAX_CERTIFICATE: "IRS Employer Identification Number (EIN) confirmation letter (Form CP-575).",
-        DIRECTOR_KYC: "Government-issued ID (Passport/SSN details) of primary company directors.",
-        BANK_PROOF: "Recent bank statement under the exact registered company name."
-      },
-      estimatedTimeline: "5-10 business days"
-    })
-  },
-  {
-    country: "Germany",
-    rules: JSON.stringify({
-      requiredDocuments: ["INCORPORATION", "BUSINESS_LICENSE", "TAX_CERTIFICATE"],
-      regulatoryBody: "Handelsregister (Commercial Register) & Finanzamt",
-      description: "German compliance requires registration in the commercial register and local tax authorities.",
-      guidelines: {
-        INCORPORATION: "Handelsregisterauszug (Commercial Register Extract) showing local court registration.",
-        BUSINESS_LICENSE: "Gewerbeanmeldung (Trade Registration) document from the local municipality.",
-        TAX_CERTIFICATE: "Steuernummer (local tax number) and Umsatzsteuer-Identifikationsnummer (VAT ID)."
-      },
-      estimatedTimeline: "15-20 business days"
-    })
-  },
-  {
-    country: "Singapore",
-    rules: JSON.stringify({
-      requiredDocuments: ["INCORPORATION", "TAX_CERTIFICATE", "DIRECTOR_KYC", "PASSPORT"],
-      regulatoryBody: "Accounting and Corporate Regulatory Authority (ACRA)",
-      description: "Singapore compliance requires dynamic ACRA BizFile updates and foreign director passport checks.",
-      guidelines: {
-        INCORPORATION: "ACRA Business Profile (BizFile) showing registered details and UEN.",
-        TAX_CERTIFICATE: "Corporate tax reference certificate issued by IRAS.",
-        DIRECTOR_KYC: "Identification and KYC proofs of directors (NRIC for locals, Employment Pass/Passport for foreigners).",
-        PASSPORT: "Valid passport copies of primary shareholders and directors."
-      },
-      estimatedTimeline: "3-5 business days"
-    })
-  },
-  {
-    country: "UAE",
-    rules: JSON.stringify({
-      requiredDocuments: ["BUSINESS_LICENSE", "TAX_CERTIFICATE", "DIRECTOR_KYC", "PASSPORT"],
-      regulatoryBody: "Department of Economic Development (DED) or Freezone Authority",
-      description: "UAE compliance requires trade license verification and Federal Tax Authority (FTA) details.",
-      guidelines: {
-        BUSINESS_LICENSE: "Trade License / Commercial License from DED or Freezone (e.g. DMCC, ADGM, DIFC).",
-        TAX_CERTIFICATE: "Federal Tax Authority (FTA) VAT Registration Certificate.",
-        DIRECTOR_KYC: "Emirates ID (for residents) or passport verification for global founders.",
-        PASSPORT: "Clear scan of the main passport pages for all active managers."
-      },
-      estimatedTimeline: "7-12 business days"
-    })
+function computeSha256(contentOrBuffer) {
+  return crypto
+    .createHash('sha256')
+    .update(Buffer.isBuffer(contentOrBuffer) ? contentOrBuffer : String(contentOrBuffer || ''), 'utf8')
+    .digest('hex');
+}
+
+function loadSeedVisualBuffer(visualFilename, fallbackText) {
+  if (visualFilename) {
+    const candidate = path.resolve(__dirname, '..', 'demo_test_documents', 'seed_visuals', visualFilename);
+    if (fs.existsSync(candidate)) {
+      return {
+        buffer: fs.readFileSync(candidate),
+        ext: path.extname(visualFilename).toLowerCase(),
+      };
+    }
   }
-];
+  return {
+    buffer: Buffer.from(String(fallbackText || ''), 'utf8'),
+    ext: '.txt',
+  };
+}
 
-const mockStartups = [
-  {
-    email: 'acme@startup.com',
-    name: 'Acme Tech Solutions',
-    companyName: 'Acme Technologies Private Limited',
-    regNumber: 'U72900MH2024PTC111111',
-    address: '402, Innovator Tower, HSR Layout, Bangalore - 560102',
-    score: 80,
-    industry: 'SaaS / AI Tools',
-    country: 'India',
-    docs: [
-      { name: 'Acme_Incorporation_Certificate.pdf', type: 'INCORPORATION', status: 'VERIFIED', ocr: { cin: 'U72900MH2024PTC111111', companyName: 'Acme Technologies Private Limited' } },
-      { name: 'Acme_PAN_Card.pdf', type: 'PAN', status: 'VERIFIED', ocr: { pan: 'ABCDE1111F', name: 'Acme Technologies' } },
-      { name: 'Acme_GST_Registration.pdf', type: 'GST', status: 'VERIFIED', ocr: { gstin: '29AAAAA1111A1Z1', legalName: 'Acme Technologies' } },
-      { name: 'Director_Passport_Scan.pdf', type: 'PASSPORT', status: 'UPLOADED', ocr: { passportNumber: 'Z1111111', holderName: 'Alice Miller' } }
-    ]
-  },
-  {
-    email: 'greenfood@startup.com',
-    name: 'Green Food Services',
-    companyName: 'Green Foods India Private Limited',
-    regNumber: 'U15130DL2023PTC222222',
-    address: '12, Connaught Place, New Delhi - 110001',
-    score: 100,
-    industry: 'FoodTech / E-Commerce',
-    country: 'Singapore',
-    docs: [
-      { name: 'Green_COI.pdf', type: 'INCORPORATION', status: 'VERIFIED', ocr: { cin: 'U15130DL2023PTC222222', companyName: 'Green Foods India Private Limited' } },
-      { name: 'Green_PAN.pdf', type: 'PAN', status: 'VERIFIED', ocr: { pan: 'ABCDE2222F', name: 'Green Foods India' } },
-      { name: 'Green_GST.pdf', type: 'GST', status: 'VERIFIED', ocr: { gstin: '07AAAAA2222A1Z2', legalName: 'Green Foods India' } },
-      { name: 'FSSAI_License.pdf', type: 'FSSAI', status: 'VERIFIED', ocr: { licenseNumber: '10023000000000', establishmentName: 'Green Food Services' } }
-    ]
-  },
-  {
-    email: 'paypulse@startup.com',
-    name: 'PayPulse Fintech',
-    companyName: 'PayPulse Digital Technologies Inc.',
-    regNumber: 'EIN-333333333',
-    address: 'Suite 800, Delaware Tech Hub, Wilmington, DE 19801',
-    score: 35,
-    industry: 'Fintech / Payments',
-    country: 'USA',
-    docs: [
-      { name: 'PayPulse_EIN_Letter.pdf', type: 'TAX_CERTIFICATE', status: 'VERIFIED', ocr: { taxpayerId: 'TX-3333-EIN', authority: 'IRS' } },
-      { name: 'Delaware_State_License.pdf', type: 'BUSINESS_LICENSE', status: 'UPLOADED', ocr: { licenseNumber: 'LIC-3333-B', businessType: 'Fintech' } },
-      { name: 'Audit_Statement_2025.pdf', type: 'FINANCIALS', status: 'REJECTED', ocr: { auditYear: '2025', auditorName: 'Unknown' } }
-    ]
-  },
-  {
-    email: 'nexarobot@startup.com',
-    name: 'Nexa Robotics',
-    companyName: 'Nexa Systems Singapore Pte. Ltd.',
-    regNumber: 'UEN-44444444A',
-    address: '10 Collyer Quay, Ocean Financial Centre, Singapore - 049315',
-    score: 0,
-    industry: 'Robotics / Automation',
-    country: 'Singapore',
-    docs: [
-      { name: 'ACRA_Profile_Nexa.pdf', type: 'INCORPORATION', status: 'PROCESSING', ocr: { cin: 'UEN-44444444A', companyName: 'Nexa Systems Singapore' } }
-    ]
-  }
-];
+function writeStorageUploadFile(companyId, documentId, filename, buffer) {
+  const safeName = String(filename || 'credential').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const dir = path.resolve(__dirname, '..', 'storage', 'uploads', companyId);
+  fs.mkdirSync(dir, { recursive: true });
+  const diskName = `${documentId}_${safeName}`;
+  const absPath = path.join(dir, diskName);
+  fs.writeFileSync(absPath, buffer);
+  return `storage/uploads/${companyId}/${diskName}`;
+}
 
-const mockInstitutions = [
-  { email: 'icici@bank.com', name: 'ICICI Bank', desc: 'Leading private sector bank offering corporate and retail banking services.' },
-  { email: 'hdfc@bank.com', name: 'HDFC Bank', desc: 'Premium financial institution providing commercial banking, loans, and treasury services.' },
-  { email: 'sbi@bank.com', name: 'State Bank of India', desc: 'Largest public sector bank supporting enterprises with scale and credit lines.' },
-  { email: 'axis@bank.com', name: 'Axis Bank', desc: 'Major commercial banking and corporate financing solutions.' },
-  { email: 'razorpay@gateway.com', name: 'Razorpay', desc: 'Leading payment gateway for startups providing merchant onboarding and cashflow management.' },
-  { email: 'stripe@gateway.com', name: 'Stripe', desc: 'Global payment infrastructure for internet businesses and startups.' },
-  { email: 'sequoia@vc.com', name: 'Sequoia Capital', desc: 'Premier venture capital firm investing in technology, financial services, and healthcare.' },
-  { email: 'yc@vc.com', name: 'Y Combinator', desc: 'Startup accelerator providing early investment, mentorship, and fundraising networks.' },
-  { email: 'portal@gov.in', name: 'Government Portal', desc: 'Official digital gateway for regulatory compliance review and business grant applications.' }
-];
+function inferMimeFromFilename(filename) {
+  const ext = path.extname(filename || '').toLowerCase();
+  if (ext === '.png') return 'image/png';
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
+  if (ext === '.webp') return 'image/webp';
+  if (ext === '.pdf') return 'application/pdf';
+  return 'text/plain; charset=utf-8';
+}
 
-async function main() {
-  console.log('Clearing database tables...');
-  await prisma.verification.deleteMany({});
-  await prisma.document.deleteMany({});
-  await prisma.compliancePassport.deleteMany({});
-  await prisma.request.deleteMany({});
-  await prisma.auditLog.deleteMany({});
-  await prisma.notification.deleteMany({});
-  await prisma.company.deleteMany({});
-  await prisma.institution.deleteMany({});
-  await prisma.countryComplianceRules.deleteMany({});
-  await prisma.user.deleteMany({});
-
-  console.log('Seeding compliance rules...');
-  for (const item of countriesData) {
-    await prisma.countryComplianceRules.create({
-      data: {
-        country: item.country,
-        rules: item.rules,
+function buildDefaultForensicChecks({ passed, expectedType, detectedType, sha256Hash, reasons, mimeType }) {
+  const isImage = (mimeType || '').startsWith('image/');
+  if (passed) {
+    return [
+      {
+        id: 'magic_bytes',
+        category: 'FORENSIC',
+        status: 'PASS',
+        label: 'File Integrity & Magic Bytes',
+        detail: isImage
+          ? `Valid image file signature verified; SHA-256 fingerprint (${sha256Hash.slice(0, 12)}...).`
+          : `SHA-256 fingerprint verified (${sha256Hash.slice(0, 12)}...).`,
       },
+      {
+        id: 'metadata_ela',
+        category: 'FORENSIC',
+        status: isImage ? 'PASS' : 'WARN',
+        label: 'PDF/Image Tamper & Metadata Scan',
+        detail: isImage
+          ? 'Image resolution 1320x920 verified; ELA pixel variance normal — no Photoshop/Canva EXIF/tEXt markers.'
+          : 'Plain-text credential — binary PDF/Image metadata forensics bypassed.',
+      },
+      {
+        id: 'slot_match',
+        category: 'CLASSIFICATION',
+        status: 'PASS',
+        label: 'Document Type & Slot Match',
+        detail: `Classified as ${detectedType} matching target slot ${expectedType}.`,
+      },
+      {
+        id: 'id_checksum',
+        category: 'STATUTORY',
+        status: 'PASS',
+        label: 'Statutory Pattern & Mathematical Checksum',
+        detail: 'Official statutory identifier format and mathematical checksums verified.',
+      },
+      {
+        id: 'identity_binding',
+        category: 'CROSS_CHECK',
+        status: 'PASS',
+        label: 'CIN, State & Company Identity Match',
+        detail: 'Legal entity name and registered CIN match active corporate profile.',
+      },
+      {
+        id: 'validity_dates',
+        category: 'VALIDITY',
+        status: 'PASS',
+        label: 'Expiry & Issue Date Verification',
+        detail: 'Credential dates verified within valid active window.',
+      },
+      {
+        id: 'duplicate_hash',
+        category: 'CROSS_CHECK',
+        status: 'PASS',
+        label: 'Global File SHA-256 Anti-Duplicate Check',
+        detail: 'Unique file SHA-256 fingerprint — no cross-company duplicate file detected.',
+      },
+      {
+        id: 'duplicate_id',
+        category: 'CROSS_CHECK',
+        status: 'PASS',
+        label: 'Global Statutory ID Anti-Duplicate Check',
+        detail: 'Statutory identifier(s) verified unique across startups.',
+      },
+    ];
+  }
+  return [
+    {
+      id: 'magic_bytes',
+      category: 'FORENSIC',
+      status: 'PASS',
+      label: 'File Integrity & Magic Bytes',
+      detail: `SHA-256 fingerprint captured (${sha256Hash.slice(0, 12)}...).`,
+    },
+    {
+      id: 'metadata_ela',
+      category: 'FORENSIC',
+      status: isImage ? 'FAIL' : 'WARN',
+      label: 'PDF/Image Tamper & Metadata Scan',
+      detail: isImage
+        ? "TAMPERED_METADATA: Image metadata/XMP contains editing software marker 'adobe photoshop' & localized ELA splice."
+        : 'Plain-text credential — binary PDF/Image metadata forensics bypassed.',
+    },
+    {
+      id: 'slot_match',
+      category: 'CLASSIFICATION',
+      status: 'WARN',
+      label: 'Document Type & Slot Match',
+      detail: `Matched ${detectedType} header keywords, but statutory clauses missing.`,
+    },
+    {
+      id: 'id_checksum',
+      category: 'STATUTORY',
+      status: 'FAIL',
+      label: 'Statutory Pattern & Mathematical Checksum',
+      detail: (reasons && reasons[1]) || 'Failed statutory identifier pattern validation.',
+    },
+    {
+      id: 'identity_binding',
+      category: 'CROSS_CHECK',
+      status: 'FAIL',
+      label: 'CIN, State & Company Identity Match',
+      detail: (reasons && reasons[0]) || 'Missing or mismatched registered CIN and entity identity.',
+    },
+    {
+      id: 'duplicate_hash',
+      category: 'CROSS_CHECK',
+      status: 'PASS',
+      label: 'Global File SHA-256 Anti-Duplicate Check',
+      detail: 'No duplicate file hash detected across registered startups.',
+    },
+  ];
+}
+
+function makeStep1Comments(overrides = {}) {
+  const passed = overrides.step1Status !== 'AUTO_REJECTED';
+  const expectedType = overrides.expectedType || 'INCORPORATION';
+  const detectedType = overrides.detectedType || 'Verified Filing';
+  const sha256Hash = overrides.sha256Hash || '';
+  const reasons = overrides.reasons || [];
+  const forensicChecks =
+    overrides.forensicChecks ||
+    buildDefaultForensicChecks({
+      passed,
+      expectedType,
+      detectedType,
+      sha256Hash,
+      reasons,
     });
-  }
 
-  const hash = await bcrypt.hash('admin123', 10);
-  console.log('Seeding mock admin user...');
-  const admin = await prisma.user.create({
-    data: {
-      email: 'admin@123',
-      name: 'System Admin',
-      passwordHash: hash,
-      role: 'ADMIN',
+  return JSON.stringify({
+    step1Status: overrides.step1Status || 'PENDING_ADMIN_REVIEW',
+    verdict: overrides.verdict || (passed ? 'AUTHENTIC' : 'FAKE_OR_TAMPERED'),
+    recommendedStatus: overrides.step1Status || 'PENDING_ADMIN_REVIEW',
+    detectedDocType: overrides.detectedDocType || detectedType,
+    detectedSlotCode: overrides.detectedSlotCode || expectedType,
+    sha256Hash,
+    analysisLatencyMs: overrides.analysisLatencyMs ?? 8.4,
+    extractedFields: overrides.extractedFields || {},
+    forensicChecks,
+    failureReasons: reasons,
+    label:
+      overrides.label ||
+      (passed
+        ? 'Step 1 Passed: Machine Authentic — Awaiting Admin Verification'
+        : 'Machine Rejected — Fake / Duplicate / Pattern Mismatch'),
+    detectedType,
+    expectedType,
+    reasons,
+    checks: {
+      ocrReadable: true,
+      typeAlignment: true,
+      patternValid: true,
+      companyIdentityMatch: true,
+      notExpired: true,
+      notDuplicate: true,
+      ...(overrides.checks || {}),
+    },
+    adminDecision: overrides.adminDecision || null,
+    adminRemarks: overrides.adminRemarks || null,
+  });
+}
+
+async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
+  const { buffer, ext } = loadSeedVisualBuffer(spec.name, spec.content);
+  const actualFilename = ext === '.txt' && !spec.name.endsWith('.txt') ? `${path.basename(spec.name, path.extname(spec.name))}.txt` : spec.name;
+  const mimeType = inferMimeFromFilename(actualFilename);
+  const sha256Hash = computeSha256(buffer);
+
+  const enrichedOcr = {
+    ...spec.ocr,
+    fssai: spec.ocr.fssai || spec.ocr.fssaiNumber || undefined,
+    documentNumber:
+      spec.ocr.documentNumber ||
+      spec.ocr.gstin ||
+      spec.ocr.fssaiNumber ||
+      spec.ocr.pan ||
+      spec.ocr.cin ||
+      spec.ocr.regNumber,
+    sha256Hash,
+    mimeType,
+  };
+
+  let parsedComments = {};
+  try {
+    parsedComments = JSON.parse(spec.comments || '{}');
+  } catch {
+    parsedComments = {};
+  }
+  const passed = parsedComments.step1Status !== 'AUTO_REJECTED';
+  const makeCommentsWithPath = () =>
+    JSON.stringify({
+      ...parsedComments,
+      verdict: parsedComments.verdict || (passed ? 'AUTHENTIC' : 'FAKE_OR_TAMPERED'),
+      recommendedStatus: parsedComments.recommendedStatus || parsedComments.step1Status || 'PENDING_ADMIN_REVIEW',
+      detectedDocType: parsedComments.detectedDocType || parsedComments.detectedType || 'Verified Filing',
+      detectedSlotCode: parsedComments.detectedSlotCode || parsedComments.expectedType || spec.type,
+      sha256Hash,
+      analysisLatencyMs: parsedComments.analysisLatencyMs ?? 11.2,
+      extractedFields: enrichedOcr,
+      forensicChecks: buildDefaultForensicChecks({
+        passed,
+        expectedType: parsedComments.expectedType || spec.type,
+        detectedType: parsedComments.detectedType || 'Verified Filing',
+        sha256Hash,
+        reasons: parsedComments.reasons || [],
+        mimeType,
+      }),
+      failureReasons: parsedComments.reasons || [],
+    });
+
+  const existing = await prisma.document.findFirst({
+    where: {
+      companyId,
+      name: { in: [actualFilename, ...(spec.legacyNames || [])] },
     },
   });
 
-  console.log('Seeding mock startups & compliance histories...');
-  const startupPass = await bcrypt.hash('startup123', 10);
-  
-  for (const st of mockStartups) {
-    const user = await prisma.user.create({
-      data: {
-        email: st.email,
-        name: st.name,
-        passwordHash: startupPass,
-        role: 'STARTUP',
-      },
-    });
-
-    const company = await prisma.company.create({
-      data: {
-        name: st.companyName,
-        regNumber: st.regNumber,
-        complianceScore: st.score,
-        address: st.address,
-        industry: st.industry,
-        country: st.country,
-        userId: user.id,
-      },
-    });
-
-    // Write documents
-    const docRecords = [];
-    for (const doc of st.docs) {
-      const dbDoc = await prisma.document.create({
+  if (existing) {
+    const fileMissingOnDisk = !existing.filePath || !fs.existsSync(path.resolve(__dirname, '..', existing.filePath));
+    const needsSync =
+      existing.name !== actualFilename ||
+      existing.url !== `/api/documents/${existing.id}/file` ||
+      existing.mimeType !== mimeType ||
+      fileMissingOnDisk ||
+      !(existing.comments || '').includes('magic_bytes') ||
+      (existing.ocrData || '').includes('36AABCA9012K1Z5') ||
+      (existing.ocrData || '').includes('36AABCG4418M1Z2') ||
+      !(existing.ocrData || '').includes(sha256Hash);
+    if (needsSync) {
+      const relativeFilePath = writeStorageUploadFile(companyId, existing.id, actualFilename, buffer);
+      const updatedOcr = { ...enrichedOcr, storagePath: relativeFilePath };
+      return prisma.document.update({
+        where: { id: existing.id },
         data: {
-          name: doc.name,
-          type: doc.type,
-          url: `/uploads/${doc.name}`,
-          status: doc.status,
-          ocrData: JSON.stringify(doc.ocr),
-          companyId: company.id,
-          expiryDate: doc.status === 'VERIFIED' ? new Date(new Date().getFullYear() + 2, 5, 30) : null,
-          comments: `${doc.type} parsed with high confidence. No duplicate tags.`,
-        },
-      });
-
-      docRecords.push(dbDoc);
-
-      // Create Verification entry
-      await prisma.verification.create({
-        data: {
-          documentId: dbDoc.id,
-          status: doc.status === 'VERIFIED' ? 'VERIFIED' : doc.status === 'REJECTED' ? 'REJECTED' : 'PENDING',
-          adminId: doc.status === 'VERIFIED' ? admin.id : 'SYSTEM_AI',
-          comments: doc.status === 'VERIFIED' ? 'Verified against official registries.' : 'Awaiting review.',
+          name: actualFilename,
+          url: `/api/documents/${existing.id}/file`,
+          filePath: relativeFilePath,
+          mimeType,
+          ocrData: JSON.stringify(updatedOcr),
+          comments: makeCommentsWithPath(),
         },
       });
     }
+    return existing;
+  }
 
-    // Passport
-    await prisma.compliancePassport.create({
+  const doc = await prisma.document.create({
+    data: {
+      name: actualFilename,
+      type: spec.type,
+      url: '',
+      mimeType,
+      status: spec.status,
+      ocrData: JSON.stringify(enrichedOcr),
+      expiryDate: spec.expiryDate || defaultExpiry,
+      comments: makeCommentsWithPath(),
+      companyId,
+    },
+  });
+
+  const relativeFilePath = writeStorageUploadFile(companyId, doc.id, actualFilename, buffer);
+  const updatedDoc = await prisma.document.update({
+    where: { id: doc.id },
+    data: {
+      url: `/api/documents/${doc.id}/file`,
+      filePath: relativeFilePath,
+      mimeType,
+      ocrData: JSON.stringify({ ...enrichedOcr, storagePath: relativeFilePath }),
+    },
+  });
+
+  await prisma.verification.create({
+    data: {
+      documentId: doc.id,
+      status: spec.verificationStatus,
+      adminId: spec.verificationAdminId || adminId,
+      comments: spec.verificationComments,
+    },
+  });
+
+  return updatedDoc;
+}
+
+async function upsertUserAndInstitution({ email, passwordHash, userName, instName, description }) {
+  const normalized = email.trim().toLowerCase();
+  const user = await prisma.user.upsert({
+    where: { email: normalized },
+    update: { passwordHash, name: userName, role: 'INSTITUTION' },
+    create: {
+      email: normalized,
+      passwordHash,
+      name: userName,
+      role: 'INSTITUTION',
+    },
+  });
+
+  const institution = await prisma.institution.upsert({
+    where: { userId: user.id },
+    update: { name: instName, description },
+    create: {
+      name: instName,
+      description,
+      userId: user.id,
+    },
+  });
+
+  return { user, institution };
+}
+
+async function main() {
+  console.log('Running non-destructive idempotent GCP database seed...');
+
+  const adminPasswordHash = await bcrypt.hash('admin@45', 10);
+  const startupPasswordHash = await bcrypt.hash('startup123', 10);
+  const institutionPasswordHash = await bcrypt.hash('institution123', 10);
+
+  const oneYearFromNow = new Date();
+  oneYearFromNow.setFullYear(oneYearFromNow.getFullYear() + 1);
+
+  const twoYearsFromNow = new Date();
+  twoYearsFromNow.setFullYear(twoYearsFromNow.getFullYear() + 2);
+
+  // 1. Ensure Trusted Compliance Authority Admin User (admin@gmail.com / admin@45)
+  const existingGmailAdmin = await prisma.user.findUnique({
+    where: { email: 'admin@gmail.com' },
+  });
+  const legacyPrimaryAdmin = await prisma.user.findUnique({
+    where: { email: 'admin@123' },
+  });
+
+  let primaryAdmin;
+  if (existingGmailAdmin) {
+    primaryAdmin = await prisma.user.update({
+      where: { id: existingGmailAdmin.id },
       data: {
-        passportId: `GCP-${Math.floor(1000 + Math.random() * 9000)}-${Math.floor(1000 + Math.random() * 9000)}`,
-        companyId: company.id,
-        complianceScore: st.score,
-        status: st.score >= 80 ? 'TRUSTED' : 'UNTRUSTED',
-        qrCode: 'SVG_QR_MOCK_DATA',
-        digitalSignature: `SHA256:VERIFIED_MOCK_${company.id.slice(0, 5)}`,
-        expiresAt: new Date(new Date().getFullYear() + 1, 0, 1),
+        passwordHash: adminPasswordHash,
+        name: 'Trusted Compliance Authority',
+        role: 'ADMIN',
       },
     });
+  } else if (legacyPrimaryAdmin) {
+    primaryAdmin = await prisma.user.update({
+      where: { id: legacyPrimaryAdmin.id },
+      data: {
+        email: 'admin@gmail.com',
+        passwordHash: adminPasswordHash,
+        name: 'Trusted Compliance Authority',
+        role: 'ADMIN',
+      },
+    });
+  } else {
+    primaryAdmin = await prisma.user.create({
+      data: {
+        email: 'admin@gmail.com',
+        passwordHash: adminPasswordHash,
+        name: 'Trusted Compliance Authority',
+        role: 'ADMIN',
+      },
+    });
+  }
 
-    // Seed historical audit logs
+  for (const legacyEmail of ['admin@123', 'admin@gcp.com']) {
+    const stale = await prisma.user.findUnique({ where: { email: legacyEmail } });
+    if (stale && stale.role === 'ADMIN' && stale.id !== primaryAdmin.id) {
+      await prisma.user.delete({ where: { id: stale.id } });
+    }
+  }
+
+  // 2. Ensure Verifying Institutions (icici@bank.com + partner institutions)
+  await upsertUserAndInstitution({
+    email: 'icici@bank.com',
+    passwordHash: institutionPasswordHash,
+    userName: 'ICICI Corporate Onboarding Desk',
+    instName: 'ICICI Corporate Bank',
+    description:
+      'Scheduled Commercial Bank verifying startup KYB passports, MCA CINs, GSTINs, and RBI/FEMA compliance.',
+  });
+
+  const { institution: hdfcInst } = await upsertUserAndInstitution({
+    email: 'hdfc@institution.com',
+    passwordHash: institutionPasswordHash,
+    userName: 'HDFC Corporate Onboarding Desk',
+    instName: 'HDFC Corporate Bank',
+    description:
+      'Scheduled Commercial Bank requiring verified CIN, GST, PAN & RBI FEMA compliance credentials.',
+  });
+
+  const { institution: peakXvInst } = await upsertUserAndInstitution({
+    email: 'sequoia@institution.com',
+    passwordHash: institutionPasswordHash,
+    userName: 'Peak XV Venture Diligence',
+    instName: 'Peak XV Partners',
+    description:
+      'Institutional Venture Capital fund performing cross-border startup KYB and cap-table diligence.',
+  });
+
+  await upsertUserAndInstitution({
+    email: 'stripe@institution.com',
+    passwordHash: institutionPasswordHash,
+    userName: 'Stripe Cross-Border Risk Team',
+    instName: 'Stripe Global Payments',
+    description:
+      'Global payment infrastructure verifying merchant incorporation, tax certificates, and sector licenses.',
+  });
+
+  // 3. Startup 1 (IT): Acme AI Private Limited (U72900TS2026PTC198432 -> IT / PTC -> 6/6 VERIFIED)
+  const acmeUser = await prisma.user.upsert({
+    where: { email: 'acme@startup.com' },
+    update: {
+      passwordHash: startupPasswordHash,
+      name: 'Aarav Mehta (Founder, Acme AI)',
+      role: 'STARTUP',
+    },
+    create: {
+      email: 'acme@startup.com',
+      passwordHash: startupPasswordHash,
+      name: 'Aarav Mehta (Founder, Acme AI)',
+      role: 'STARTUP',
+    },
+  });
+
+  const acmeCompany = await prisma.company.upsert({
+    where: { regNumber: 'U72900TS2026PTC198432' },
+    update: {
+      name: 'Acme AI Private Limited',
+      industry: 'IT / Software Services',
+      country: 'India',
+      address: 'Mindspace Cyberabad, Hitech City, Hyderabad, Telangana 500081',
+      userId: acmeUser.id,
+    },
+    create: {
+      name: 'Acme AI Private Limited',
+      regNumber: 'U72900TS2026PTC198432',
+      industry: 'IT / Software Services',
+      country: 'India',
+      address: 'Mindspace Cyberabad, Hitech City, Hyderabad, Telangana 500081',
+      userId: acmeUser.id,
+    },
+  });
+
+  await prisma.compliancePassport.upsert({
+    where: { companyId: acmeCompany.id },
+    update: {},
+    create: {
+      passportId: 'GCP-7290-1984',
+      companyId: acmeCompany.id,
+      status: 'VERIFIED',
+      verifiedCount: 6,
+      requiredCount: 6,
+      qrCode: 'GCP:VERIFIED:U72900TS2026PTC198432:GCP-7290-1984',
+      digitalSignature: 'SHA256:GCP-SIGN-ACME-2026-VERIFIED',
+      expiresAt: oneYearFromNow,
+    },
+  });
+
+  const acmeDocsSpec = [
+    {
+      name: 'Acme_AI_COI_U72900TS2026PTC198432.png',
+      legacyNames: ['Acme_AI_COI_U72900TS2026PTC198432.txt'],
+      type: 'INCORPORATION',
+      friendly: 'Certificate of Incorporation (COI)',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'Certificate of Incorporation',
+        companyName: 'Acme AI Private Limited',
+        cin: 'U72900TS2026PTC198432',
+        regNumber: 'U72900TS2026PTC198432',
+        incorporationDate: '2026-01-18',
+        issuingAuthority: 'Ministry of Corporate Affairs (ROC Hyderabad)',
+      },
+      content:
+        'MINISTRY OF CORPORATE AFFAIRS - CERTIFICATE OF INCORPORATION\nCompany Name: Acme AI Private Limited\nCIN: U72900TS2026PTC198432\nDate of Incorporation: 2026-01-18\nROC: Hyderabad, Telangana',
+    },
+    {
+      name: 'Acme_AI_MOA_AOA_INC33_34.png',
+      legacyNames: ['Acme_AI_MOA_AOA_INC33_34.txt'],
+      type: 'MOA_AOA',
+      friendly: 'Memorandum & Articles of Association (MOA/AOA)',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'MOA & AOA Charter',
+        companyName: 'Acme AI Private Limited',
+        cin: 'U72900TS2026PTC198432',
+        regNumber: 'U72900TS2026PTC198432',
+        srnNumber: 'AA7290198',
+        issuingAuthority: 'MCA e-MOA / e-AOA',
+      },
+      content:
+        'MCA E-MOA (INC-33) & E-AOA (INC-34)\nEntity: Acme AI Private Limited\nCIN: U72900TS2026PTC198432\nSRN: AA7290198\nMain Object: Enterprise AI and Cloud Software Engineering.',
+    },
+    {
+      name: 'Acme_AI_Company_PAN_AABCA9012K.png',
+      legacyNames: ['Acme_AI_Company_PAN_AABCA9012K.txt'],
+      type: 'PAN',
+      friendly: 'Company PAN Card',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'Company PAN Card',
+        companyName: 'Acme AI Private Limited',
+        pan: 'AABCA9012K',
+        regNumber: 'AABCA9012K',
+        issuingAuthority: 'Income Tax Department, Govt. of India',
+      },
+      content:
+        'INCOME TAX DEPARTMENT - PERMANENT ACCOUNT NUMBER\nName: Acme AI Private Limited\nPAN: AABCA9012K\nCIN Reference: U72900TS2026PTC198432',
+    },
+    {
+      name: 'Acme_AI_GST_Certificate_36AABCA9012K1ZR.png',
+      legacyNames: ['Acme_AI_GST_Certificate_36AABCA9012K1ZR.txt', 'Acme_AI_GST_Certificate_36AABCA9012K1Z5.txt'],
+      type: 'GST',
+      friendly: 'GST Registration Certificate (REG-06)',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'GST Certificate',
+        companyName: 'Acme AI Private Limited',
+        gstin: '36AABCA9012K1ZR',
+        regNumber: '36AABCA9012K1ZR',
+        state: 'Telangana',
+        issuingAuthority: 'GST Council of India',
+      },
+      content:
+        'FORM GST REG-06 - CERTIFICATE OF REGISTRATION\nLegal Name: Acme AI Private Limited\nGSTIN: 36AABCA9012K1ZR\nState: Telangana\nCIN: U72900TS2026PTC198432',
+    },
+    {
+      name: 'Acme_AI_Board_Resolution_ShareCert.png',
+      legacyNames: ['Acme_AI_Board_Resolution_ShareCert.txt'],
+      type: 'BOARD_RESOLUTION',
+      friendly: 'Share Certificates / Board Resolution',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'Board Resolution & Share Certificates',
+        companyName: 'Acme AI Private Limited',
+        cin: 'U72900TS2026PTC198432',
+        regNumber: 'U72900TS2026PTC198432',
+        resolutionDate: '2026-02-01',
+        issuingAuthority: 'Board of Directors (Acme AI Private Limited)',
+      },
+      content:
+        'CERTIFIED BOARD RESOLUTION & FORM SH-1\nCompany: Acme AI Private Limited\nCIN: U72900TS2026PTC198432\nResolved to authorize Global Compliance Passport issuance.',
+    },
+    {
+      name: 'Acme_AI_STPI_Registration_HYD.png',
+      legacyNames: ['Acme_AI_STPI_Registration_HYD.txt'],
+      type: 'STPI_SHOPS',
+      friendly: 'Shops & Establishment / STPI Registration',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified both Step 1 machine authenticity and Step 2 manual inspection.',
+      ocr: {
+        documentType: 'STPI / Shops & Establishment Registration',
+        companyName: 'Acme AI Private Limited',
+        cin: 'U72900TS2026PTC198432',
+        regNumber: 'STPI/HYD/2026/00412',
+        expiryDate: twoYearsFromNow.toISOString().split('T')[0],
+        issuingAuthority: 'Software Technology Parks of India / Telangana Labour Dept.',
+      },
+      content:
+        'STPI / SHOPS & ESTABLISHMENT REGISTRATION\nEntity: Acme AI Private Limited\nRegistration No: STPI/HYD/2026/00412\nCIN: U72900TS2026PTC198432\nValid Until: 2028-12-31',
+    },
+  ];
+
+  const acmeDocIds = [];
+  for (const spec of acmeDocsSpec) {
+    const doc = await ensureSeedDocument({
+      companyId: acmeCompany.id,
+      adminId: primaryAdmin.id,
+      defaultExpiry: twoYearsFromNow,
+      spec: {
+        ...spec,
+        comments: makeStep1Comments({
+          step1Status: 'PENDING_ADMIN_REVIEW',
+          expectedType: spec.type,
+          detectedType: spec.friendly,
+          adminDecision: 'VERIFIED',
+          adminRemarks: 'Step 2 Admin Manual Review verified registry identifiers and seal.',
+        }),
+      },
+    });
+    acmeDocIds.push(doc.id);
+  }
+
+  // 4. Startup 2 (Food): GreenFood Biotech Private Limited (U10799TS2025PTC184210)
+  const greenUser = await prisma.user.upsert({
+    where: { email: 'greenfood@startup.com' },
+    update: {
+      passwordHash: startupPasswordHash,
+      name: 'Priya Nair (Founder, GreenFood)',
+      role: 'STARTUP',
+    },
+    create: {
+      email: 'greenfood@startup.com',
+      passwordHash: startupPasswordHash,
+      name: 'Priya Nair (Founder, GreenFood)',
+      role: 'STARTUP',
+    },
+  });
+
+  const greenCompany = await prisma.company.upsert({
+    where: { regNumber: 'U10799TS2025PTC184210' },
+    update: {
+      name: 'GreenFood Biotech Private Limited',
+      industry: 'Food & Beverage',
+      country: 'India',
+      address: 'Genome Valley, Shamirpet, Hyderabad, Telangana 500101',
+      userId: greenUser.id,
+    },
+    create: {
+      name: 'GreenFood Biotech Private Limited',
+      regNumber: 'U10799TS2025PTC184210',
+      industry: 'Food & Beverage',
+      country: 'India',
+      address: 'Genome Valley, Shamirpet, Hyderabad, Telangana 500101',
+      userId: greenUser.id,
+    },
+  });
+
+  await prisma.compliancePassport.upsert({
+    where: { companyId: greenCompany.id },
+    update: {},
+    create: {
+      passportId: 'GCP-1079-1842',
+      companyId: greenCompany.id,
+      status: 'PENDING_VERIFICATION',
+      verifiedCount: 3,
+      requiredCount: 6,
+      qrCode: 'GCP:PENDING:U10799TS2025PTC184210:GCP-1079-1842',
+      digitalSignature: 'SHA256:PENDING_ADMIN_VERIFICATION',
+      expiresAt: oneYearFromNow,
+    },
+  });
+
+  const greenDocs = [
+    {
+      name: 'GreenFood_COI_U10799TS2025PTC184210.png',
+      legacyNames: ['GreenFood_COI_U10799TS2025PTC184210.txt'],
+      type: 'INCORPORATION',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified in Step 2.',
+      ocr: {
+        documentType: 'Certificate of Incorporation',
+        companyName: 'GreenFood Biotech Private Limited',
+        cin: 'U10799TS2025PTC184210',
+        regNumber: 'U10799TS2025PTC184210',
+      },
+      content:
+        'MINISTRY OF CORPORATE AFFAIRS - COI\nCompany Name: GreenFood Biotech Private Limited\nCIN: U10799TS2025PTC184210',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'INCORPORATION',
+        detectedType: 'Certificate of Incorporation (COI)',
+        adminDecision: 'VERIFIED',
+        adminRemarks: 'Step 2 Admin approved core MCA document.',
+      }),
+    },
+    {
+      name: 'GreenFood_PAN_AABCG4418M.png',
+      legacyNames: ['GreenFood_PAN_AABCG4418M.txt'],
+      type: 'PAN',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified in Step 2.',
+      ocr: {
+        documentType: 'Company PAN Card',
+        companyName: 'GreenFood Biotech Private Limited',
+        pan: 'AABCG4418M',
+        regNumber: 'AABCG4418M',
+      },
+      content:
+        'INCOME TAX PAN\nLegal Name: GreenFood Biotech Private Limited\nPAN: AABCG4418M',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'PAN',
+        detectedType: 'Company PAN',
+        adminDecision: 'VERIFIED',
+        adminRemarks: 'Step 2 Admin approved core MCA document.',
+      }),
+    },
+    {
+      name: 'GreenFood_GST_36AABCG4418M1ZH.png',
+      legacyNames: ['GreenFood_GST_36AABCG4418M1ZH.txt', 'GreenFood_GST_36AABCG4418M1Z2.txt'],
+      type: 'GST',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified in Step 2.',
+      ocr: {
+        documentType: 'GST Certificate',
+        companyName: 'GreenFood Biotech Private Limited',
+        gstin: '36AABCG4418M1ZH',
+        regNumber: '36AABCG4418M1ZH',
+      },
+      content:
+        'FORM GST REG-06\nCompany: GreenFood Biotech Private Limited\nGSTIN: 36AABCG4418M1ZH',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'GST',
+        detectedType: 'GST Certificate',
+        adminDecision: 'VERIFIED',
+        adminRemarks: 'Step 2 Admin approved core MCA document.',
+      }),
+    },
+    {
+      name: 'GreenFood_FSSAI_13625011004829.png',
+      legacyNames: ['GreenFood_FSSAI_13625011004829.txt'],
+      type: 'FSSAI',
+      status: 'PENDING_ADMIN_REVIEW',
+      verificationStatus: 'PENDING',
+      verificationAdminId: 'SYSTEM_MACHINE_STEP1',
+      verificationComments: 'Passed Step 1 Machine Check; queued for Admin Review.',
+      ocr: {
+        documentType: 'FSSAI Central Food License',
+        companyName: 'GreenFood Biotech Private Limited',
+        fssaiNumber: '13625011004829',
+        regNumber: '13625011004829',
+        issuingAuthority: 'Food Safety and Standards Authority of India',
+        expiryDate: twoYearsFromNow.toISOString().split('T')[0],
+      },
+      content:
+        'FOOD SAFETY AND STANDARDS AUTHORITY OF INDIA (FSSAI)\nLicense Number: 13625011004829\nCompany: GreenFood Biotech Private Limited\nCIN: U10799TS2025PTC184210\nValid Until: 2028-06-30',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'FSSAI',
+        detectedType: 'FSSAI License',
+      }),
+    },
+    {
+      name: 'GreenFood_invalid_moa.jpg',
+      legacyNames: ['GreenFood_invalid_moa.txt'],
+      type: 'MOA_AOA',
+      status: 'AUTO_REJECTED',
+      verificationStatus: 'REJECTED',
+      verificationAdminId: 'SYSTEM_MACHINE_STEP1',
+      verificationComments: 'Auto-rejected in Step 1 machine check.',
+      ocr: { documentType: 'Draft MOA', regNumber: 'UNREADABLE' },
+      content: 'Unreadable scanned draft missing CIN and mismatched entity header.',
+      comments: makeStep1Comments({
+        step1Status: 'AUTO_REJECTED',
+        expectedType: 'MOA_AOA',
+        detectedType: 'Memorandum & Articles of Association (MOA/AOA)',
+        reasons: [
+          'TAMPERED_METADATA: Image metadata/XMP contains Photoshop/Canva editing markers.',
+          'Uploaded MOA/AOA charter did not contain matching CIN U10799TS2025PTC184210.',
+        ],
+        checks: {
+          ocrReadable: true,
+          typeAlignment: true,
+          patternValid: false,
+          companyIdentityMatch: false,
+          notExpired: true,
+          notDuplicate: true,
+        },
+      }),
+    },
+  ];
+
+  for (const spec of greenDocs) {
+    await ensureSeedDocument({
+      companyId: greenCompany.id,
+      adminId: primaryAdmin.id,
+      defaultExpiry: twoYearsFromNow,
+      spec,
+    });
+  }
+
+  // 5. Startup 3 (OPC): SoloDev Systems (OPC) Private Limited (U62011KA2026OPC091234)
+  const soloUser = await prisma.user.upsert({
+    where: { email: 'solodev@startup.com' },
+    update: {
+      passwordHash: startupPasswordHash,
+      name: 'Rohan Kulkarni (Sole Member, SoloDev OPC)',
+      role: 'STARTUP',
+    },
+    create: {
+      email: 'solodev@startup.com',
+      passwordHash: startupPasswordHash,
+      name: 'Rohan Kulkarni (Sole Member, SoloDev OPC)',
+      role: 'STARTUP',
+    },
+  });
+
+  const soloCompany = await prisma.company.upsert({
+    where: { regNumber: 'U62011KA2026OPC091234' },
+    update: {
+      name: 'SoloDev Systems (OPC) Private Limited',
+      industry: 'IT / Software Services',
+      country: 'India',
+      address: 'Koramangala 4th Block, Bengaluru, Karnataka 560034',
+      userId: soloUser.id,
+    },
+    create: {
+      name: 'SoloDev Systems (OPC) Private Limited',
+      regNumber: 'U62011KA2026OPC091234',
+      industry: 'IT / Software Services',
+      country: 'India',
+      address: 'Koramangala 4th Block, Bengaluru, Karnataka 560034',
+      userId: soloUser.id,
+    },
+  });
+
+  await prisma.compliancePassport.upsert({
+    where: { companyId: soloCompany.id },
+    update: {},
+    create: {
+      passportId: 'GCP-6201-0912',
+      companyId: soloCompany.id,
+      status: 'PENDING_VERIFICATION',
+      verifiedCount: 1,
+      requiredCount: 6,
+      qrCode: 'GCP:PENDING:U62011KA2026OPC091234:GCP-6201-0912',
+      digitalSignature: 'SHA256:PENDING_ADMIN_VERIFICATION',
+      expiresAt: oneYearFromNow,
+    },
+  });
+
+  const soloDocs = [
+    {
+      name: 'SoloDev_OPC_COI_U62011KA2026OPC091234.png',
+      legacyNames: ['SoloDev_OPC_COI_U62011KA2026OPC091234.txt'],
+      type: 'INCORPORATION',
+      status: 'VERIFIED',
+      verificationStatus: 'VERIFIED',
+      verificationComments: 'Verified OPC Certificate of Incorporation.',
+      ocr: {
+        documentType: 'Certificate of Incorporation',
+        companyName: 'SoloDev Systems (OPC) Private Limited',
+        cin: 'U62011KA2026OPC091234',
+        regNumber: 'U62011KA2026OPC091234',
+      },
+      content:
+        'MCA CERTIFICATE OF INCORPORATION\nCompany: SoloDev Systems (OPC) Private Limited\nCIN: U62011KA2026OPC091234\nROC: Bengaluru, Karnataka',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'INCORPORATION',
+        detectedType: 'Certificate of Incorporation (COI)',
+        adminDecision: 'VERIFIED',
+        adminRemarks: 'OPC COI verified cleanly.',
+      }),
+    },
+    {
+      name: 'SoloDev_Form_INC3_Nominee_Consent.png',
+      legacyNames: ['SoloDev_Form_INC3_Nominee_Consent.txt'],
+      type: 'INC_3',
+      status: 'PENDING_ADMIN_REVIEW',
+      verificationStatus: 'PENDING',
+      verificationAdminId: 'SYSTEM_MACHINE_STEP1',
+      verificationComments: 'Passed Step 1 Machine Check; queued for Admin Review.',
+      ocr: {
+        documentType: 'MCA Form INC-3 Nominee Consent',
+        companyName: 'SoloDev Systems (OPC) Private Limited',
+        cin: 'U62011KA2026OPC091234',
+        regNumber: 'INC3-2026-091234',
+        nomineePan: 'BCDEK4910R',
+      },
+      content:
+        'MCA FORM INC-3 - NOMINEE CONSENT FORM\nOPC Name: SoloDev Systems (OPC) Private Limited\nCIN: U62011KA2026OPC091234\nNominee: Ananya Kulkarni\nNominee PAN: BCDEK4910R',
+      comments: makeStep1Comments({
+        step1Status: 'PENDING_ADMIN_REVIEW',
+        expectedType: 'INC_3',
+        detectedType: 'Nominee Consent Form (Form INC-3)',
+      }),
+    },
+  ];
+
+  for (const spec of soloDocs) {
+    await ensureSeedDocument({
+      companyId: soloCompany.id,
+      adminId: primaryAdmin.id,
+      defaultExpiry: twoYearsFromNow,
+      spec,
+    });
+  }
+
+  // 6. Upsert 4 Paper Jurisdictions CountryComplianceRules (India, Singapore, USA, European Union)
+  const jurisdictionRules = [
+    {
+      country: 'India',
+      rules: JSON.stringify({
+        jurisdictionCode: 'IN',
+        regulatoryBody: 'MCA / RBI FEMA / GSTN',
+        description:
+          'Mandatory corporate identity, tax registration, Director DINs, and RBI FEMA ODI/FDI reporting for entities operating in India.',
+        estimatedTimeline: '3-5 business days',
+        requiredDocuments: ['INCORPORATION', 'MOA_AOA', 'PAN', 'GST', 'BOARD_RESOLUTION'],
+        guidelines: {
+          INCORPORATION: 'Valid 21-char MCA CIN Certificate of Incorporation.',
+          MOA_AOA: 'Stamped e-MOA (INC-33) and e-AOA (INC-34).',
+          PAN: 'Active 10-character Corporate PAN issued by CBDT.',
+          GST: '15-character GSTIN registration certificate (GST REG-06).',
+          BOARD_RESOLUTION: 'Board resolution authorizing cross-border compliance filings.',
+        },
+        regulatoryCheckpoints: [
+          {
+            id: 'IN-MCA-CIN',
+            label: 'MCA 21-Char CIN Active Status',
+            description: 'Active RoC filing status with valid NIC activity classification.',
+          },
+          {
+            id: 'IN-RBI-FEMA',
+            label: 'RBI FEMA FC-GPR / ODI Declarations',
+            description:
+              'Foreign Exchange Management Act capital inflow & overseas investment compliance.',
+          },
+          {
+            id: 'IN-DIN-KYC',
+            label: 'Director Identification Numbers (DIN / DIR-3 KYC)',
+            description: 'Verified active DINs for all resident and foreign directors.',
+          },
+        ],
+      }),
+    },
+    {
+      country: 'Singapore',
+      rules: JSON.stringify({
+        jurisdictionCode: 'SG',
+        regulatoryBody: 'ACRA / MAS (Payment Services Act)',
+        description:
+          'Accounting and Corporate Regulatory Authority (ACRA) UEN BizFile and Monetary Authority of Singapore PSA compliance.',
+        estimatedTimeline: '5-10 business days',
+        requiredDocuments: ['INCORPORATION', 'MOA_AOA', 'PAN', 'GST'],
+        guidelines: {
+          INCORPORATION: 'Parent COI apostilled for ACRA Foreign Branch / Subsidiary UEN filing.',
+          MOA_AOA: 'Corporate constitution aligned with Singapore Companies Act.',
+          PAN: 'Home jurisdiction tax residency identifier.',
+          GST: 'Tax registration proof for cross-border IRAS treaty relief.',
+        },
+        regulatoryCheckpoints: [
+          {
+            id: 'SG-ACRA-UEN',
+            label: 'ACRA BizFile & UEN Readiness',
+            description:
+              'Verified parent COI & Constitution required for Singapore subsidiary incorporation.',
+          },
+          {
+            id: 'SG-MAS-PSA',
+            label: 'MAS Payment Services Act & AML Screening',
+            description: 'Mandatory AML/CFT officer and shareholding disclosure under MAS PSA.',
+          },
+        ],
+      }),
+    },
+    {
+      country: 'USA',
+      rules: JSON.stringify({
+        jurisdictionCode: 'US',
+        regulatoryBody: 'SEC (Form D / Reg D) / IRS / FinCEN',
+        description:
+          'United States federal securities exemption (SEC Reg D 506(b)/(c)), EIN tax identity, and Delaware franchise compliance.',
+        estimatedTimeline: '7-14 business days',
+        requiredDocuments: ['INCORPORATION', 'MOA_AOA', 'PAN', 'BOARD_RESOLUTION'],
+        guidelines: {
+          INCORPORATION: 'Verified Incorporation certificate + Certificate of Good Standing.',
+          MOA_AOA: 'Corporate Bylaws & Charter equivalent.',
+          PAN: 'Tax ID mapped alongside IRS W-8BEN-E / EIN application.',
+          BOARD_RESOLUTION: 'Board approval for US capital raise or subsidiary creation.',
+        },
+        regulatoryCheckpoints: [
+          {
+            id: 'US-SEC-REGD',
+            label: 'SEC Form D / Regulation D',
+            description:
+              'Accredited investor verification and Form D notice within 15 days of first sale.',
+          },
+          {
+            id: 'US-FINCEN-BOI',
+            label: 'FinCEN Beneficial Ownership (CTA)',
+            description: 'UBO declaration (>25% equity or substantial control).',
+          },
+        ],
+      }),
+    },
+    {
+      country: 'European Union',
+      rules: JSON.stringify({
+        jurisdictionCode: 'EU',
+        regulatoryBody: 'EDPB (GDPR) / ESMA (MiCA Article 6)',
+        description:
+          'European Union General Data Protection Regulation (GDPR) Article 27 representative & MiCA Article 6 transparency requirements.',
+        estimatedTimeline: '10-15 business days',
+        requiredDocuments: ['INCORPORATION', 'MOA_AOA', 'PAN', 'GST'],
+        guidelines: {
+          INCORPORATION: 'Apostilled COI for EU EORI / commercial registry onboarding.',
+          MOA_AOA: 'Signed constitutional bylaws identifying legal representatives.',
+          PAN: 'Corporate tax identification for VAT MOSS registration.',
+          GST: 'Indirect tax track record prior to EU VAT ID issuance.',
+        },
+        regulatoryCheckpoints: [
+          {
+            id: 'EU-GDPR-ART27',
+            label: 'GDPR Article 27 & Data Processing Addendum',
+            description:
+              'Mandatory EU representative & SCCs before processing EU citizen data.',
+          },
+          {
+            id: 'EU-MICA-ART6',
+            label: 'MiCA Article 6 Governance & Whitepaper Compliance',
+            description:
+              'Asset-referenced / digital finance governance disclosures across EU member states.',
+          },
+        ],
+      }),
+    },
+  ];
+
+  for (const jr of jurisdictionRules) {
+    await prisma.countryComplianceRules.upsert({
+      where: { country: jr.country },
+      update: { rules: jr.rules },
+      create: jr,
+    });
+  }
+
+  // 7. Ensure Seed Institutional Sharing Requests, AuditLogs & Notifications (idempotent)
+  const existingHdfcReq = await prisma.request.findFirst({
+    where: { institutionId: hdfcInst.id, companyId: acmeCompany.id },
+  });
+  if (!existingHdfcReq) {
+    await prisma.request.create({
+      data: {
+        institutionId: hdfcInst.id,
+        companyId: acmeCompany.id,
+        documentTypes: JSON.stringify(['INCORPORATION', 'PAN', 'GST', 'STPI_SHOPS']),
+        status: 'APPROVED',
+        sharedDocuments: JSON.stringify(acmeDocIds.slice(0, 4)),
+        purpose: 'Corporate Current Account & EEFC Forex Onboarding',
+        additionalNotes:
+          'Full verified Compliance Passport shared via T_share selective disclosure.',
+        sharePassport: true,
+      },
+    });
+  }
+
+  const existingPeakReq = await prisma.request.findFirst({
+    where: { institutionId: peakXvInst.id, companyId: greenCompany.id },
+  });
+  if (!existingPeakReq) {
+    await prisma.request.create({
+      data: {
+        institutionId: peakXvInst.id,
+        companyId: greenCompany.id,
+        documentTypes: JSON.stringify(['INCORPORATION', 'PAN', 'GST', 'FSSAI']),
+        status: 'SUBMITTED',
+        sharedDocuments: JSON.stringify([]),
+        purpose: 'Seed Series Diligence — Food & Biotech Facility',
+        additionalNotes:
+          'Awaiting Step 2 Admin approval of FSSAI License before full passport release.',
+        sharePassport: true,
+      },
+    });
+  }
+
+  const existingAcmeLog = await prisma.auditLog.findFirst({
+    where: { companyId: acmeCompany.id, action: 'APPROVE' },
+  });
+  if (!existingAcmeLog) {
     await prisma.auditLog.create({
       data: {
-        userId: user.id,
-        companyId: company.id,
-        action: 'UPLOAD',
-        details: `Initial startup registration and upload of ${st.docs.length} compliance documents completed.`,
+        userId: primaryAdmin.id,
+        companyId: acmeCompany.id,
+        action: 'APPROVE',
+        details:
+          'All 6 CIN-derived required documents passed Step 1 + Step 2 verification. Compliance Passport GCP-7290-1984 signed as VERIFIED.',
       },
     });
   }
 
-  console.log('Seeding mock institutions...');
-  const instPass = await bcrypt.hash('institution123', 10);
-  const companiesList = await prisma.company.findMany();
-
-  for (const inst of mockInstitutions) {
-    const user = await prisma.user.create({
+  const existingAcmeNotif = await prisma.notification.findFirst({
+    where: { userId: acmeUser.id, title: 'Compliance Passport Verified' },
+  });
+  if (!existingAcmeNotif) {
+    await prisma.notification.create({
       data: {
-        email: inst.email,
-        name: inst.name,
-        passwordHash: instPass,
-        role: 'INSTITUTION',
+        userId: acmeUser.id,
+        title: 'Compliance Passport Verified',
+        message:
+          'All 6 required documents for CIN U72900TS2026PTC198432 passed Step 2 Admin Review. Your Verified Compliance Passport is active.',
+        type: 'VERIFIED',
       },
     });
-
-    const dbInst = await prisma.institution.create({
-      data: {
-        name: inst.name,
-        description: inst.desc,
-        userId: user.id,
-      },
-    });
-
-    // Create a mock document request
-    if (companiesList.length > 0) {
-      const targetCompany = companiesList[0];
-      await prisma.request.create({
-        data: {
-          institutionId: dbInst.id,
-          companyId: targetCompany.id,
-          documentTypes: JSON.stringify(['GST', 'PAN']),
-          status: 'PENDING',
-          sharedDocuments: '[]',
-        },
-      });
-    }
   }
 
-  console.log('Seeding complete successfully!');
+  const existingGreenNotif = await prisma.notification.findFirst({
+    where: { userId: greenUser.id, title: 'FSSAI License Queued for Step 2 Admin Review' },
+  });
+  if (!existingGreenNotif) {
+    await prisma.notification.create({
+      data: {
+        userId: greenUser.id,
+        title: 'FSSAI License Queued for Step 2 Admin Review',
+        message:
+          'GreenFood_FSSAI_13625011004829.png passed Step 1 Machine Check and is awaiting Admin Review.',
+        type: 'VERIFIED',
+      },
+    });
+  }
+
+  console.log('Idempotent seed complete:');
+  console.log(' - Admin: admin@gmail.com / admin@45');
+  console.log(' - Institution: icici@bank.com / institution123 (plus hdfc/sequoia/stripe)');
+  console.log(' - Startup (IT VERIFIED 6/6): acme@startup.com / startup123 [U72900TS2026PTC198432]');
+  console.log(' - Startup (FOOD PENDING 3/6): greenfood@startup.com / startup123 [U10799TS2025PTC184210]');
+  console.log(' - Startup (OPC PENDING 1/6): solodev@startup.com / startup123 [U62011KA2026OPC091234]');
 }
 
 main()
   .catch((e) => {
-    console.error(e);
+    console.error('Seed error:', e);
     process.exit(1);
   })
   .finally(async () => {

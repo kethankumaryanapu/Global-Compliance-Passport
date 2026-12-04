@@ -19,11 +19,13 @@ export async function GET() {
       return response;
     }
 
-    // Fetch fresh database values in case company score or roles updated
+    // Fetch fresh database values in case company passport status or roles updated
     const user = await db.user.findUnique({
       where: { id: payload.userId },
       include: {
-        company: true,
+        company: {
+          include: { passport: true },
+        },
         institution: true,
       },
     });
@@ -42,7 +44,8 @@ export async function GET() {
         role: user.role,
         companyId: user.company?.id || null,
         companyName: user.company?.name || null,
-        complianceScore: user.company?.complianceScore || 0,
+        regNumber: user.company?.regNumber || null,
+        passportStatus: user.company?.passport?.status || 'PENDING_VERIFICATION',
         institutionId: user.institution?.id || null,
       },
     });

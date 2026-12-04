@@ -133,7 +133,7 @@ export default function StartupProfile() {
       {/* Title */}
       <div className="space-y-1">
         <h1 className="text-3xl font-extrabold tracking-tight">Company Profile</h1>
-        <p className="text-xs text-muted-foreground font-medium">
+        <p className="text-sm text-muted-foreground font-medium">
           Manage your verified corporation details, board structure, and registration keys
         </p>
       </div>
@@ -153,20 +153,26 @@ export default function StartupProfile() {
               )}
             </div>
 
-            <h3 className="text-base font-extrabold text-foreground">{profile?.name}</h3>
-            <p className="text-[10px] text-muted-foreground font-mono mt-0.5">{profile?.regNumber}</p>
+            <h3 className="text-lg font-extrabold text-foreground">{profile?.name}</h3>
+            <p className="text-xs text-muted-foreground font-mono mt-0.5">{profile?.regNumber}</p>
 
             <div className="mt-4 flex items-center justify-center space-x-2.5">
-              <span className="bg-primary/10 border border-primary/20 text-primary text-[10px] font-bold px-2.5 py-0.5 rounded-full">
+              <span className="bg-primary/10 border border-primary/20 text-primary text-xs font-bold px-2.5 py-0.5 rounded-full">
                 {profile?.industry}
               </span>
-              <span className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[10px] font-bold px-2.5 py-0.5 rounded-full flex items-center">
+              <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full flex items-center border ${
+                profile?.passportStatus === 'VERIFIED'
+                  ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400'
+                  : 'bg-amber-500/10 border-amber-500/20 text-amber-400'
+              }`}>
                 <ShieldCheck className="h-3.5 w-3.5 mr-1" />
-                Score: {profile?.complianceScore}%
+                {profile?.passportStatus === 'VERIFIED'
+                  ? 'Passport VERIFIED'
+                  : `${profile?.verifiedCount || 0} of ${profile?.requiredCount || 0} Docs Verified`}
               </span>
             </div>
 
-            <div className="w-full border-t border-border/20 mt-6 pt-5 space-y-2.5 text-left text-xs text-muted-foreground font-semibold">
+            <div className="w-full border-t border-border/20 mt-6 pt-5 space-y-2.5 text-left text-sm text-muted-foreground font-semibold">
               <p className="flex items-center">
                 <Globe className="h-4 w-4 mr-2.5 text-zinc-500" />
                 Country: {profile?.country}
@@ -180,16 +186,16 @@ export default function StartupProfile() {
 
           {/* Registry Keys summary */}
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
-            <h3 className="text-sm font-bold text-foreground border-b border-border/25 pb-2">
+            <h3 className="text-base font-bold text-foreground border-b border-border/25 pb-2">
               Extracted Compliance Keys
             </h3>
-            <div className="space-y-3.5 text-xs">
+            <div className="space-y-3.5 text-sm">
               <div className="bg-zinc-950/20 p-3 rounded-2xl border border-border/20">
-                <span className="text-[10px] text-zinc-500 font-semibold block uppercase">GSTIN (India)</span>
+                <span className="text-xs text-zinc-500 font-semibold block uppercase">GSTIN (India)</span>
                 <span className="font-mono font-bold text-foreground mt-0.5 block">{profile?.gstin}</span>
               </div>
               <div className="bg-zinc-950/20 p-3 rounded-2xl border border-border/20">
-                <span className="text-[10px] text-zinc-500 font-semibold block uppercase">PAN (India)</span>
+                <span className="text-xs text-zinc-500 font-semibold block uppercase">PAN (India)</span>
                 <span className="font-mono font-bold text-foreground mt-0.5 block">{profile?.pan}</span>
               </div>
             </div>
@@ -201,47 +207,47 @@ export default function StartupProfile() {
           {/* Editor Form */}
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6">
             <div className="flex justify-between items-center border-b border-border/40 pb-3 mb-5">
-              <h3 className="text-base font-semibold text-foreground flex items-center">
+              <h3 className="text-lg font-semibold text-foreground flex items-center">
                 <Building className="h-4.5 w-4.5 text-primary mr-2" />
                 Company Registry Editor
               </h3>
               <button
                 onClick={() => setIsEditing(!isEditing)}
-                className="inline-flex items-center text-xs text-primary font-bold hover:underline"
+                className="inline-flex items-center text-sm text-primary font-bold hover:underline"
               >
                 <Edit2 className="h-3.5 w-3.5 mr-1" />
                 {isEditing ? 'Cancel Edit' : 'Edit Profile'}
               </button>
             </div>
 
-            <form onSubmit={handleUpdateProfile} className="space-y-4 text-xs">
+            <form onSubmit={handleUpdateProfile} className="space-y-4 text-sm">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Company Registered Name
                   </label>
                   <input
                     type="text"
                     disabled
                     value={profile?.name || ''}
-                    className="w-full text-xs rounded-xl border border-border bg-zinc-950/20 p-2.5 outline-none text-muted-foreground font-semibold"
+                    className="w-full text-sm rounded-xl border border-border bg-zinc-950/20 p-2.5 outline-none text-muted-foreground font-semibold"
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Registry Identifier (CIN / EIN)
                   </label>
                   <input
                     type="text"
                     disabled
                     value={profile?.regNumber || ''}
-                    className="w-full text-xs rounded-xl border border-border bg-zinc-950/20 p-2.5 outline-none text-muted-foreground font-mono font-bold"
+                    className="w-full text-sm rounded-xl border border-border bg-zinc-950/20 p-2.5 outline-none text-muted-foreground font-mono font-bold"
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Industry Verticals
                   </label>
                   <input
@@ -251,14 +257,14 @@ export default function StartupProfile() {
                     value={industry}
                     onChange={(e) => setIndustry(e.target.value)}
                     placeholder="e.g. Fintech / SaaS"
-                    className={`w-full text-xs rounded-xl border p-2.5 outline-none text-foreground font-semibold ${
+                    className={`w-full text-sm rounded-xl border p-2.5 outline-none text-foreground font-semibold ${
                       isEditing ? 'bg-card/60 border-border focus:border-primary' : 'bg-zinc-950/20 border-border/20'
                     }`}
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Country Jurisdiction
                   </label>
                   <input
@@ -267,14 +273,14 @@ export default function StartupProfile() {
                     disabled={!isEditing}
                     value={country}
                     onChange={(e) => setCountry(e.target.value)}
-                    className={`w-full text-xs rounded-xl border p-2.5 outline-none text-foreground font-semibold ${
+                    className={`w-full text-sm rounded-xl border p-2.5 outline-none text-foreground font-semibold ${
                       isEditing ? 'bg-card/60 border-border focus:border-primary' : 'bg-zinc-950/20 border-border/20'
                     }`}
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Logo Image URL
                   </label>
                   <input
@@ -283,14 +289,14 @@ export default function StartupProfile() {
                     value={logo}
                     onChange={(e) => setLogo(e.target.value)}
                     placeholder="https://example.com/logo.png"
-                    className={`w-full text-xs rounded-xl border p-2.5 outline-none text-foreground font-mono ${
+                    className={`w-full text-sm rounded-xl border p-2.5 outline-none text-foreground font-mono ${
                       isEditing ? 'bg-card/60 border-border focus:border-primary' : 'bg-zinc-950/20 border-border/20'
                     }`}
                   />
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Registered Headquarters Address
                   </label>
                   <textarea
@@ -299,7 +305,7 @@ export default function StartupProfile() {
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     rows={2}
-                    className={`w-full text-xs rounded-xl border p-2.5 outline-none text-foreground leading-relaxed ${
+                    className={`w-full text-sm rounded-xl border p-2.5 outline-none text-foreground leading-relaxed ${
                       isEditing ? 'bg-card/60 border-border focus:border-primary' : 'bg-zinc-950/20 border-border/20'
                     }`}
                   />
@@ -307,7 +313,7 @@ export default function StartupProfile() {
 
                 {/* Contact details */}
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Primary Contact Email
                   </label>
                   <div className="relative">
@@ -316,13 +322,13 @@ export default function StartupProfile() {
                       type="email"
                       disabled
                       value={profile?.contactInfo.email || ''}
-                      className="w-full text-xs rounded-xl border border-border/20 bg-zinc-950/20 p-2.5 pl-10 outline-none text-muted-foreground font-semibold"
+                      className="w-full text-sm rounded-xl border border-border/20 bg-zinc-950/20 p-2.5 pl-10 outline-none text-muted-foreground font-semibold"
                     />
                   </div>
                 </div>
 
                 <div className="space-y-1.5 col-span-2 md:col-span-1">
-                  <label className="block text-xs font-semibold text-muted-foreground uppercase">
+                  <label className="block text-sm font-semibold text-muted-foreground uppercase">
                     Registry Contact Phone
                   </label>
                   <div className="relative">
@@ -332,7 +338,7 @@ export default function StartupProfile() {
                       disabled={!isEditing}
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      className={`w-full text-xs rounded-xl border p-2.5 pl-10 outline-none text-foreground font-semibold ${
+                      className={`w-full text-sm rounded-xl border p-2.5 pl-10 outline-none text-foreground font-semibold ${
                         isEditing ? 'bg-card/60 border-border focus:border-primary' : 'bg-zinc-950/20 border-border/20'
                       }`}
                     />
@@ -343,7 +349,7 @@ export default function StartupProfile() {
               {isEditing && (
                 <button
                   type="submit"
-                  className="inline-flex items-center px-4 py-2 text-xs font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm mt-2"
+                  className="inline-flex items-center px-4 py-2 text-sm font-bold text-primary-foreground bg-primary hover:bg-primary/95 rounded-xl transition-all shadow-sm mt-2"
                 >
                   Save Profile Changes
                 </button>
@@ -353,7 +359,7 @@ export default function StartupProfile() {
 
           {/* Directors list board */}
           <div className="bg-card/40 border border-border/40 rounded-3xl p-6 space-y-4">
-            <h3 className="text-base font-semibold border-b border-border/40 pb-2 flex items-center">
+            <h3 className="text-lg font-semibold border-b border-border/40 pb-2 flex items-center">
               <User className="h-4.5 w-4.5 mr-2 text-primary" />
               Board of Directors (Registry KYC)
             </h3>
@@ -365,11 +371,11 @@ export default function StartupProfile() {
                 value={newDirector}
                 onChange={(e) => setNewDirector(e.target.value)}
                 placeholder="Enter full name and title of director..."
-                className="flex-1 text-xs rounded-xl border border-border/40 bg-zinc-950/40 px-3.5 py-2 outline-none focus:border-primary text-foreground font-semibold"
+                className="flex-1 text-sm rounded-xl border border-border/40 bg-zinc-950/40 px-3.5 py-2 outline-none focus:border-primary text-foreground font-semibold"
               />
               <button
                 type="submit"
-                className="inline-flex items-center px-3.5 py-2 text-xs font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-colors border border-border/40"
+                className="inline-flex items-center px-3.5 py-2 text-sm font-bold text-foreground bg-secondary hover:bg-neutral-800/80 rounded-xl transition-colors border border-border/40"
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />
                 Add
@@ -378,14 +384,14 @@ export default function StartupProfile() {
 
             <div className="space-y-2 max-h-60 overflow-y-auto">
               {directors.length === 0 ? (
-                <p className="text-muted-foreground italic text-xs text-center py-4">No directors listed.</p>
+                <p className="text-muted-foreground italic text-sm text-center py-4">No directors listed.</p>
               ) : (
                 directors.map((dir, idx) => (
                   <div
                     key={idx}
                     className="flex justify-between items-center p-3 rounded-2xl bg-zinc-900/20 border border-border/20"
                   >
-                    <span className="text-xs font-semibold text-foreground">{dir}</span>
+                    <span className="text-sm font-semibold text-foreground">{dir}</span>
                     <button
                       onClick={() => handleDeleteDirector(idx)}
                       className="p-1 text-muted-foreground hover:text-destructive rounded transition-colors"

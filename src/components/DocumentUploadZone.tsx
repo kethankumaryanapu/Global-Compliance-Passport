@@ -1,34 +1,103 @@
 'use client';
 
-import { useState, useRef } from 'react';
-import { UploadCloud, FileText, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react';
+import { useState, useRef, useEffect, useMemo } from 'react';
+import { UploadCloud, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+import type { RequiredDocumentSpec } from '@/lib/cinParser';
+import { GlassSelect, type GlassSelectOption } from '@/components/ui/PortalPrimitives';
 
 interface DocumentUploadZoneProps {
   onUploadSuccess: () => void;
+  requiredDocuments?: RequiredDocumentSpec[];
+  selectedSlotType?: string;
+  uploadedDocuments?: any[];
 }
 
-const DOCUMENT_TYPES = [
-  { value: 'GST', label: 'GST Registration Certificate' },
-  { value: 'PAN', label: 'PAN Card Proof' },
-  { value: 'INCORPORATION', label: 'Certificate of Incorporation' },
-  { value: 'FSSAI', label: 'FSSAI License' },
-  { value: 'TAX_CERTIFICATE', label: 'Tax Compliance Certificate' },
-  { value: 'BUSINESS_LICENSE', label: 'Local Business License' },
-  { value: 'FINANCIALS', label: 'Audited Financial Statement' },
-  { value: 'KYC', label: 'Director KYC (DIN / National ID)' },
-  { value: 'BANK_PROOF', label: 'Bank Account Statement' },
-  { value: 'PASSPORT', label: 'Founder Passport Scan' },
-  { value: 'OTHER', label: 'Other Supporting PDF / Image' },
+const FALLBACK_DOCUMENT_TYPES = [
+  { value: 'INCORPORATION', label: 'Certificate of Incorporation (COI)', badge: 'Layer 1' },
+  { value: 'MOA_AOA', label: 'Memorandum & Articles of Association (MOA/AOA)', badge: 'Layer 1' },
+  { value: 'PAN', label: 'Company PAN', badge: 'Layer 2' },
+  { value: 'GST', label: 'GST Certificate', badge: 'Layer 2' },
+  { value: 'BOARD_RESOLUTION', label: 'Share Certificates / Board Resolution', badge: 'Layer 1' },
+  { value: 'FSSAI', label: 'FSSAI License', badge: 'Layer 3' },
+  { value: 'STPI_SHOPS', label: 'Shops & Establishment / STPI Registration', badge: 'Layer 3' },
+  { value: 'KYC', label: 'Director KYC (DIN)', badge: 'KYC' },
+  { value: 'OTHER', label: 'Other Supporting Document', badge: 'Other' },
 ];
 
-export default function DocumentUploadZone({ onUploadSuccess }: DocumentUploadZoneProps) {
-  const [docType, setDocType] = useState<string>('GST');
+export default function DocumentUploadZone({
+  onUploadSuccess,
+  requiredDocuments = [],
+  selectedSlotType,
+  uploadedDocuments = [],
+}: DocumentUploadZoneProps) {
+  const resolveSlotStatus = (slotType: string): GlassSelectOption['status'] => {
+    const matching = uploadedDocuments.filter((d) => d.type === slotType);
+    if (matching.length === 0) return 'required';
+    if (matching.some((d) => d.status === 'VERIFIED' || d.status === 'Verified')) return 'verified';
+    if (
+      matching.some(
+        (d) =>
+          d.status === 'PENDING_ADMIN_REVIEW' ||
+          d.status === 'PROCESSING' ||
+          d.status === 'UPLOADED'
+      )
+    ) {
+      return 'pending';
+    }
+    if (
+      matching.some(
+        (d) => d.status === 'AUTO_REJECTED' || d.status === 'REJECTED' || d.status === 'FAILED'
+      )
+    ) {
+      return 'rejected';
+    }
+    return 'required';
+  };
+
+  const options: GlassSelectOption[] = useMemo(() => {
+    if (requiredDocuments.length > 0) {
+      return [
+        ...requiredDocuments.map((r) => ({
+          value: r.type,
+          label: r.label,
+          badge: `Layer ${r.layer}`,
+          status: resolveSlotStatus(r.type),
+        })),
+        {
+          value: 'KYC',
+          label: 'Director KYC (DIN / National ID)',
+          badge: 'KYC',
+          status: resolveSlotStatus('KYC'),
+        },
+        {
+          value: 'OTHER',
+          label: 'Other Supporting PDF / Image',
+          badge: 'Other',
+          status: resolveSlotStatus('OTHER'),
+        },
+      ];
+    }
+    return FALLBACK_DOCUMENT_TYPES.map((item) => ({
+      ...item,
+      status: resolveSlotStatus(item.value),
+    }));
+  }, [requiredDocuments, uploadedDocuments]);
+
+  const [docType, setDocType] = useState<string>(selectedSlotType || options[0]?.value || 'GST');
   const [dragActive, setDragActive] = useState<boolean>(false);
   const [uploading, setUploading] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
-  const [uploadStep, setUploadStep] = useState<string>(''); // 'uploading', 'ocr', 'done'
+  const [uploadStep, setUploadStep] = useState<string>('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (selectedSlotType) {
+      setDocType(selectedSlotType);
+    } else if (requiredDocuments.length > 0 && !options.some((o) => o.value === docType)) {
+      setDocType(requiredDocuments[0].type);
+    }
+  }, [selectedSlotType, requiredDocuments]);
 
   const handleDrag = (e: React.DragEvent) => {
     e.preventDefault();
@@ -43,63 +112,57 @@ export default function DocumentUploadZone({ onUploadSuccess }: DocumentUploadZo
   const uploadFile = async (file: File) => {
     if (!file) return;
 
-    if (file.type !== 'application/pdf' && !file.type.startsWith('image/')) {
-      toast.error('Unsupported file format. Please upload PDF or image files.');
+    const isSupported =
+      file.type === 'application/pdf' ||
+      file.type.startsWith('image/') ||
+      file.type === 'text/plain' ||
+      /\.(pdf|png|jpe?g|webp|txt)$/i.test(file.name);
+
+    if (!isSupported) {
+      toast.error('Unsupported file format. Please upload PDF, PNG/JPG/WEBP image, or .txt files.');
       return;
     }
 
     setUploading(true);
-    setUploadStep('Uploading file...');
-    setProgress(15);
+    setUploadStep('Step 1: Running 6-Stage Forensics & Statutory Verification...');
+    setProgress(35);
 
     try {
-      // Simulate network upload
-      const interval = setInterval(() => {
-        setProgress((prev) => {
-          if (prev >= 80) {
-            clearInterval(interval);
-            return 80;
-          }
-          return prev + 15;
-        });
-      }, 200);
-
-      // Create FormData
       const formData = new FormData();
       formData.append('file', file);
       formData.append('type', docType);
       formData.append('name', file.name);
 
-      // Perform actual POST to our document route
       const response = await fetch('/api/documents', {
         method: 'POST',
         body: formData,
       });
 
-      clearInterval(interval);
-
+      const data = await response.json();
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(errorData.message || 'Failed to upload document');
+        throw new Error(data.message || 'Failed to upload document');
       }
 
-      setProgress(90);
-      setUploadStep('AI Engine: Performing OCR & Field Extraction...');
-
-      // Give 1 second for RAG/OCR AI simulation UI update
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      
       setProgress(100);
-      setUploadStep('Complete!');
-      toast.success(`${file.name} successfully uploaded & processed!`);
+      if (data.status === 'PENDING_ADMIN_REVIEW') {
+        setUploadStep('Step 1 Passed — Queued for Step 2 Admin Review!');
+        toast.success('Step 1 Passed: Machine Authentic — Awaiting Admin Verification');
+      } else {
+        setUploadStep('Machine Rejected — Fake / Tampered / Statutory Mismatch');
+        const reasons =
+          data.forensicReport?.failureReasons || data.step1Report?.reasons || [];
+        toast.error(
+          `Machine Rejected: ${reasons.join(' ') || 'Please upload an authentic document.'}`
+        );
+      }
+
       onUploadSuccess();
 
-      // Reset state
       setTimeout(() => {
         setUploading(false);
         setProgress(0);
         setUploadStep('');
-      }, 1000);
+      }, 900);
     } catch (error: any) {
       console.error(error);
       toast.error(error.message || 'File upload failed');
@@ -113,7 +176,6 @@ export default function DocumentUploadZone({ onUploadSuccess }: DocumentUploadZo
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
-
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       uploadFile(e.dataTransfer.files[0]);
     }
@@ -126,85 +188,97 @@ export default function DocumentUploadZone({ onUploadSuccess }: DocumentUploadZo
     }
   };
 
-  const triggerFileInput = () => {
-    fileInputRef.current?.click();
-  };
-
   return (
-    <div className="bg-card/40 border border-border/40 rounded-3xl p-6 relative">
-      <h3 className="text-base font-semibold mb-4 text-foreground">Secure Upload Center</h3>
-
-      {/* Select Document Type */}
-      <div className="mb-4">
-        <label className="block text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2">
-          Select Document Type
-        </label>
-        <select
-          value={docType}
-          onChange={(e) => setDocType(e.target.value)}
-          disabled={uploading}
-          className="w-full text-sm rounded-xl border border-border bg-card/75 dark:bg-zinc-900/60 p-2.5 outline-none focus:border-primary transition-all text-foreground"
-        >
-          {DOCUMENT_TYPES.map((type) => (
-            <option key={type.value} value={type.value}>
-              {type.label}
-            </option>
-          ))}
-        </select>
+    <div className="glass-card rounded-3xl p-6 relative">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-lg font-bold text-slate-100">
+          Step 1: Machine Authenticity Upload Center
+        </h3>
+        <span className="text-xs font-bold uppercase px-2.5 py-0.5 rounded-full bg-indigo-500/15 border border-indigo-400/30 text-indigo-300">
+          CIN-Driven Slots
+        </span>
       </div>
 
-      {/* Upload Zone Box */}
+      <div className="mb-4">
+        <label className="block text-[13px] font-semibold text-slate-400 uppercase tracking-wider mb-2">
+          Target Required Document Slot
+        </label>
+        <GlassSelect
+          value={docType}
+          onChange={setDocType}
+          options={options}
+          disabled={uploading}
+          placeholder="Choose compliance document slot"
+        />
+      </div>
+
       <div
         onDragEnter={handleDrag}
         onDragOver={handleDrag}
         onDragLeave={handleDrag}
         onDrop={handleDrop}
-        onClick={uploading ? undefined : triggerFileInput}
-        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 min-h-60 ${
+        onClick={uploading ? undefined : () => fileInputRef.current?.click()}
+        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 min-h-52 ${
           dragActive
-            ? 'border-primary bg-primary/5'
-            : 'border-border/60 hover:border-primary/50 hover:bg-neutral-800/20 light:hover:bg-neutral-200/20'
+            ? 'border-indigo-400 bg-indigo-500/10 shadow-[0_0_25px_rgba(99,102,241,0.18)]'
+            : 'border-indigo-400/25 bg-[#070b18]/50 hover:border-indigo-400/55 hover:bg-indigo-500/5'
         } ${uploading ? 'pointer-events-none' : ''}`}
       >
         <input
           ref={fileInputRef}
           type="file"
           className="hidden"
-          accept=".pdf,image/*"
+          accept=".pdf,image/*,.txt,text/plain"
           onChange={handleChange}
         />
 
         {uploading ? (
           <div className="w-full text-center space-y-4">
-            <div className="flex justify-center text-primary">
+            <div className="flex justify-center text-indigo-400">
               <Loader2 className="h-10 w-10 animate-spin" />
             </div>
             <div className="space-y-1">
-              <p className="text-sm font-semibold">{uploadStep}</p>
-              <p className="text-xs text-muted-foreground">{progress}% complete</p>
+              <p className="text-base font-semibold text-slate-100">{uploadStep}</p>
+              <p className="text-sm text-slate-400">{progress}% complete</p>
             </div>
-            {/* Progress bar */}
-            <div className="w-full bg-border rounded-full h-1.5 max-w-xs mx-auto overflow-hidden">
+            <div className="w-full bg-slate-800 rounded-full h-1.5 max-w-xs mx-auto overflow-hidden">
               <div
-                className="bg-primary h-full rounded-full transition-all duration-300"
+                className="bg-gradient-to-r from-indigo-400 to-emerald-400 h-full rounded-full transition-all duration-300"
                 style={{ width: `${progress}%` }}
               />
             </div>
           </div>
         ) : (
           <div className="text-center space-y-3">
-            <div className="flex justify-center text-muted-foreground/60">
-              <UploadCloud className="h-12 w-12 text-primary/80" />
+            <div className="flex justify-center">
+              <div className="p-3 rounded-2xl bg-indigo-500/10 border border-indigo-400/25">
+                <UploadCloud className="h-9 w-9 text-indigo-300" />
+              </div>
             </div>
             <div>
-              <p className="text-sm font-semibold text-foreground">
-                Drag and drop your document here, or <span className="text-primary hover:underline">browse</span>
+              <p className="text-base font-semibold text-slate-100">
+                Drag &amp; drop document here, or{' '}
+                <span className="text-indigo-300 underline decoration-indigo-400/50 underline-offset-4">
+                  browse files
+                </span>
               </p>
-              <p className="text-xs text-muted-foreground mt-1">Supports PDFs and high-resolution image scans up to 10MB</p>
+              <p className="text-sm text-slate-400 mt-1 max-w-lg mx-auto">
+                Automated Step 1 verifies magic bytes, PDF/ELA tampering, statutory checksums (Mod-36 GSTIN, PAN, CIN, FSSAI), and global duplicates.
+              </p>
             </div>
-            <div className="inline-flex items-center space-x-1.5 text-xs text-muted-foreground/80 bg-neutral-900/40 dark:bg-black/20 border border-border/20 px-2.5 py-1 rounded-full">
-              <FileText className="h-3.5 w-3.5" />
-              <span>Auto-corrects detected fields using AI OCR</span>
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {['PNG', 'JPG', 'PDF', 'TXT'].map((fmt) => (
+                <span
+                  key={fmt}
+                  className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-[#0c1122] border border-indigo-400/25 text-indigo-200"
+                >
+                  {fmt}
+                </span>
+              ))}
+              <span className="inline-flex items-center space-x-1.5 text-[13px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-400/25 px-2.5 py-0.5 rounded-full">
+                <FileText className="h-3 w-3" />
+                <span>Two-Step Authenticity Gate</span>
+              </span>
             </div>
           </div>
         )}

@@ -45,9 +45,10 @@ export default function Login() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center radial-glow px-4 py-12 sm:px-6 lg:px-8">
-      <div className="max-w-md w-full space-y-8 glass p-8 rounded-3xl border border-border shadow-2xl relative">
-        <div className="absolute top-0 right-0 -mt-8 -mr-8 h-32 w-32 rounded-full bg-primary/10 blur-2xl pointer-events-none" />
+    <div className="min-h-screen flex items-center justify-center bg-[#070913] radial-glow px-4 py-12 sm:px-6 lg:px-8 relative overflow-hidden">
+      <div className="w-full max-w-md space-y-7 glass-card p-8 rounded-3xl shadow-2xl relative">
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 h-32 w-32 rounded-full bg-indigo-500/15 blur-2xl pointer-events-none" />
+        <div className="absolute bottom-0 left-0 -mb-8 -ml-8 h-28 w-28 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
 
         {/* Branding Logo */}
         <div className="text-center space-y-2">
@@ -80,7 +81,7 @@ export default function Login() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="founder@mystartup.com"
-                className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -106,7 +107,7 @@ export default function Login() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
-                className="w-full text-sm rounded-xl border border-border bg-card/50 p-3 pl-10 outline-none focus:border-primary transition-all text-foreground"
+                className="w-full text-sm rounded-xl border border-indigo-400/20 bg-[#070a17]/80 p-3 pl-10 outline-none focus:border-indigo-400 transition-all text-slate-100 placeholder:text-slate-500"
               />
             </div>
           </div>
@@ -130,6 +131,36 @@ export default function Login() {
             )}
           </button>
         </form>
+
+        {/* Demo Credentials Quick-Fill */}
+        <div className="bg-indigo-500/10 border border-indigo-400/25 p-3.5 rounded-2xl text-[11px] space-y-2">
+          <p className="font-bold text-primary text-center uppercase tracking-wider text-[10px]">
+            Quick-Fill Demo Accounts
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {[
+              { label: 'Startup (IT)', email: 'acme@startup.com', pass: 'startup123' },
+              { label: 'Startup (Food)', email: 'greenfood@startup.com', pass: 'startup123' },
+              { label: 'Institution', email: 'icici@bank.com', pass: 'institution123' },
+              { label: 'Admin', email: 'admin@gmail.com', pass: 'admin@45' },
+            ].map((demo) => (
+              <button
+                key={demo.email}
+                type="button"
+                onClick={() => {
+                  setEmail(demo.email);
+                  setPassword(demo.pass);
+                }}
+                className="text-left px-2.5 py-1.5 rounded-xl bg-[#070a17]/75 border border-indigo-400/20 hover:border-indigo-400/45 transition-colors"
+              >
+                <span className="font-bold text-foreground block text-[10px]">{demo.label}</span>
+                <span className="font-mono text-[10px] text-muted-foreground truncate block">
+                  {demo.email}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* Footer Signup Prompt */}
         <div className="text-center pt-2 text-xs text-muted-foreground border-t border-border/40 mt-6 space-y-2">

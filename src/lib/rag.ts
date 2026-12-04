@@ -1,12 +1,57 @@
 import { db } from './db';
+import { runMultiBorderAudit } from './gcpBackend';
+import { normalizeDocTypeCode } from './passportStatus';
 
 interface RAGResponse {
   answer: string;
   country: string;
+  jurisdictionCode: string;
   availableDocs: string[];
   missingDocs: string[];
-  estimatedScore: number;
+  readinessStatus: 'VERIFIED' | 'ACTION_REQUIRED';
+  verifiedDocumentsSummary: string;
   nextSteps: string[];
+  deterministicAudit?: {
+    overallStatus: string;
+    identifiedRisks: string[];
+    futureObligations: string[];
+  };
+}
+
+function resolveTargetCountry(lowerQuery: string): string {
+  if (lowerQuery.includes('india') || lowerQuery.includes('mca') || lowerQuery.includes('fema') || lowerQuery.includes('rbi')) {
+    return 'India';
+  }
+  if (
+    lowerQuery.includes('singapore') ||
+    lowerQuery.includes('acra') ||
+    lowerQuery.includes('mas') ||
+    /\bsg\b/.test(lowerQuery)
+  ) {
+    return 'Singapore';
+  }
+  if (
+    lowerQuery.includes('usa') ||
+    lowerQuery.includes('united states') ||
+    lowerQuery.includes('america') ||
+    lowerQuery.includes('sec') ||
+    lowerQuery.includes('delaware') ||
+    /\bus\b/.test(lowerQuery)
+  ) {
+    return 'USA';
+  }
+  if (
+    lowerQuery.includes('european union') ||
+    lowerQuery.includes('europe') ||
+    lowerQuery.includes('germany') ||
+    lowerQuery.includes('german') ||
+    lowerQuery.includes('gdpr') ||
+    lowerQuery.includes('mica') ||
+    /\beu\b/.test(lowerQuery)
+  ) {
+    return 'European Union';
+  }
+  return '';
 }
 
 export async function queryComplianceAdvisor(
@@ -14,35 +59,12 @@ export async function queryComplianceAdvisor(
   companyId: string
 ): Promise<RAGResponse | null> {
   const lowerQuery = query.toLowerCase();
-
-  // Determine target country from the RAG search query
-  let targetCountry = '';
-  if (lowerQuery.includes('india')) targetCountry = 'India';
-  else if (
-    lowerQuery.includes('usa') ||
-    lowerQuery.includes('united states') ||
-    lowerQuery.includes('us') ||
-    lowerQuery.includes('america')
-  ) {
-    targetCountry = 'USA';
-  } else if (lowerQuery.includes('germany') || lowerQuery.includes('german') || lowerQuery.includes('deutschland')) {
-    targetCountry = 'Germany';
-  } else if (lowerQuery.includes('singapore') || lowerQuery.includes('sg') || lowerQuery.includes('acra')) {
-    targetCountry = 'Singapore';
-  } else if (
-    lowerQuery.includes('uae') ||
-    lowerQuery.includes('dubai') ||
-    lowerQuery.includes('emirates') ||
-    lowerQuery.includes('abu dhabi')
-  ) {
-    targetCountry = 'UAE';
-  }
+  const targetCountry = resolveTargetCountry(lowerQuery);
 
   if (!targetCountry) {
     return null;
   }
 
-  // Retrieve country rules from DB
   const rulesRecord = await db.countryComplianceRules.findUnique({
     where: { country: targetCountry },
   });
@@ -52,53 +74,116 @@ export async function queryComplianceAdvisor(
   }
 
   const rules = JSON.parse(rulesRecord.rules);
-  const requiredDocs: string[] = rules.requiredDocuments;
+  const requiredDocs: string[] = rules.requiredDocuments || [];
+  const jurisdictionCode: string =
+    rules.jurisdictionCode ||
+    (targetCountry === 'India'
+      ? 'IN'
+      : targetCountry === 'Singapore'
+      ? 'SG'
+      : targetCountry === 'USA'
+      ? 'US'
+      : 'EU');
 
-  // Retrieve startup's current verified documents
-  const startupDocs = await db.document.findMany({
-    where: {
-      companyId,
-      status: { in: ['VERIFIED', 'AI_VALIDATED', 'Verified'] },
-    },
-  });
+  const [company, startupDocs] = await Promise.all([
+    db.company.findUnique({ where: { id: companyId } }),
+    db.document.findMany({
+      where: {
+        companyId,
+        status: { in: ['VERIFIED', 'Verified'] },
+      },
+    }),
+  ]);
 
-  const startupDocTypes = startupDocs.map((d) => d.type);
+  const startupDocCategories = new Set(startupDocs.map((d) => normalizeDocTypeCode(d.type)));
 
-  // Cross-reference documents to find match gaps
+  const aggregatedMetrics: Record<string, any> = {
+    companyName: company?.name,
+    registrationNumber: company?.regNumber,
+  };
+  for (const doc of startupDocs) {
+    try {
+      const parsed = JSON.parse(doc.ocrData || '{}');
+      Object.assign(aggregatedMetrics, parsed);
+    } catch {
+      // Ignore malformed OCR JSON
+    }
+  }
+
   const availableDocs: string[] = [];
   const missingDocs: string[] = [];
 
   for (const req of requiredDocs) {
-    if (startupDocTypes.includes(req)) {
+    if (startupDocCategories.has(normalizeDocTypeCode(req))) {
       availableDocs.push(req);
     } else {
       missingDocs.push(req);
     }
   }
 
-  // Calculate compliance score
-  const totalRequired = requiredDocs.length;
-  const totalVerifiedAvailable = availableDocs.length;
-  const estimatedScore =
-    totalRequired > 0 ? Math.round((totalVerifiedAvailable / totalRequired) * 100) : 0;
-
-  // Formulate next steps and advice
+  let deterministicAudit: RAGResponse['deterministicAudit'] | undefined;
   const nextSteps: string[] = [];
+
+  try {
+    const audit = await runMultiBorderAudit({
+      situation_mode: 1,
+      startup_id: company?.gcpStartupId || undefined,
+      jurisdictions: [jurisdictionCode],
+      corporate_metrics: aggregatedMetrics,
+    });
+    deterministicAudit = {
+      overallStatus: audit.overall_status,
+      identifiedRisks: audit.identified_risks || [],
+      futureObligations: audit.future_obligations || [],
+    };
+
+    for (const action of audit.recommended_actions || []) {
+      nextSteps.push(action);
+    }
+  } catch {
+    // FastAPI offline fallback
+  }
+
   if (missingDocs.length > 0) {
-    nextSteps.push(`Upload the missing documents: ${missingDocs.map((d) => `**${d}**`).join(', ')}.`);
+    nextSteps.unshift(
+      `Upload and verify the missing compliance documents: ${missingDocs.map((d) => `**${d}**`).join(', ')}.`
+    );
     for (const missing of missingDocs) {
       if (rules.guidelines && rules.guidelines[missing]) {
         nextSteps.push(`Provide **${missing}**: ${rules.guidelines[missing]}`);
       }
     }
-  } else {
+  } else if (nextSteps.length === 0) {
     nextSteps.push(
-      `Congratulations! All required documents for expansion to **${targetCountry}** are verified in your Passport.`
+      `All mandatory documents for **${targetCountry} (${jurisdictionCode})** are verified in your Passport.`
     );
   }
+
   nextSteps.push(
-    `Proceed to request validation from the **${rules.regulatoryBody}** local sandbox partner program.`
+    `Share your Verified W3C Verifiable Credential via a selective-disclosure \`T_share\` token with the **${rules.regulatoryBody}** partner gateway.`
   );
+
+  const readinessStatus: 'VERIFIED' | 'ACTION_REQUIRED' =
+    missingDocs.length === 0 &&
+    (!deterministicAudit || deterministicAudit.overallStatus === 'COMPLIANT')
+      ? 'VERIFIED'
+      : 'ACTION_REQUIRED';
+
+  const verifiedDocumentsSummary = `${availableDocs.length} of ${requiredDocs.length} Required Jurisdiction Documents Verified`;
+
+  const checkpoints: Array<{ id: string; label: string; description: string }> =
+    rules.regulatoryCheckpoints || [];
+  const checkpointsSection =
+    checkpoints.length > 0
+      ? `\n\n### ⚖️ Deterministic Regulatory Checkpoints (${jurisdictionCode})\n` +
+        checkpoints.map((cp) => `* **${cp.label}:** ${cp.description}`).join('\n')
+      : '';
+
+  const risksSection =
+    deterministicAudit && deterministicAudit.identifiedRisks.length > 0
+      ? `\n\n### ⚠️ Identified Regulatory Risks\n` +
+        deterministicAudit.identifiedRisks.map((r) => `* ${r}`).join('\n')
+      : '';
 
   const availableDocsStr =
     availableDocs.length > 0
@@ -110,29 +195,34 @@ export async function queryComplianceAdvisor(
       ? missingDocs.map((d) => `\`${d}\` (Missing ❌)`).join(', ')
       : '_None_';
 
-  const answer = `Based on your request, I have retrieved the compliance regulations for **${targetCountry}** (regulated by the **${rules.regulatoryBody}**) and audited it against your active Compliance Passport.
+  const answer = `Based on your request, I have retrieved the deterministic compliance regulations for **${targetCountry} (${jurisdictionCode})** (regulated by **${rules.regulatoryBody}**) and audited them against your Verified Compliance Passport.
 
-### 🌐 Compliance Matching Analysis
-* **Target Country:** ${targetCountry}
+### 🌐 Jurisdiction Verification Analysis
+* **Target Jurisdiction:** ${targetCountry} (${jurisdictionCode})
 * **Regulatory Authority:** ${rules.regulatoryBody}
 * **General Requirement:** ${rules.description}
-* **Estimated Compliance Readiness:** **${estimatedScore}%**
+* **Checklist Status:** **${verifiedDocumentsSummary}** (${readinessStatus === 'VERIFIED' ? 'Ready for Expansion' : 'Action Required'})${
+    deterministicAudit ? `\n* **Rules Engine Verdict:** **${deterministicAudit.overallStatus}**` : ''
+  }
 
 ### 📑 Document Verification Audit
-* **Already Verified Documents:** ${availableDocsStr}
-* **Missing Documents Needed:** ${missingDocsStr}
+* **Verified Documents:** ${availableDocsStr}
+* **Missing Documents Needed:** ${missingDocsStr}${checkpointsSection}${risksSection}
 
 ### 🚀 Recommended Next Steps for ${targetCountry} Expansion
 ${nextSteps.map((step, idx) => `${idx + 1}. ${step}`).join('\n')}
 
-*The estimated time to clear compliance audits for ${targetCountry} expansion is approximately **${rules.estimatedTimeline}** after submitting all documents.*`;
+*Estimated compliance clearance timeline for ${targetCountry}: **${rules.estimatedTimeline}** after all required credentials pass Step 2 verification.*`;
 
   return {
     answer,
     country: targetCountry,
+    jurisdictionCode,
     availableDocs,
     missingDocs,
-    estimatedScore,
+    readinessStatus,
+    verifiedDocumentsSummary,
     nextSteps,
+    deterministicAudit,
   };
 }

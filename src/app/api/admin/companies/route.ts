@@ -53,7 +53,7 @@ export async function PATCH(request: Request) {
       await db.compliancePassport.update({
         where: { id: company.passport.id },
         data: {
-          status: action === 'SUSPEND' ? 'UNTRUSTED' : 'TRUSTED',
+          status: action === 'SUSPEND' ? 'REVOKED' : 'VERIFIED',
         },
       });
     }

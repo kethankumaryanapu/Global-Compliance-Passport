@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     // If query does not map to active countries, provide helpful prompt
     if (!response) {
       return NextResponse.json({
-        answer: `I couldn't match a specific country in your query: "${query}". \n\nI can advise you on compliance guidelines and gap analysis for expansion to: **India, USA, Germany, Singapore, and UAE**. \n\nTry asking: *"I want to expand my startup to Germany"* or *"What are the compliance requirements for Singapore?"*`,
+        answer: `I couldn't match a supported jurisdiction in your query: "${query}". \n\nI can advise you on deterministic regulatory compliance and gap analysis for our 4 core jurisdictions: **India (IN), Singapore (SG), USA (US), and European Union (EU)**. \n\nTry asking: *"I want to expand my startup to European Union (GDPR & MiCA)"* or *"What are the MAS PSA requirements for Singapore?"*`,
       });
     }
 
