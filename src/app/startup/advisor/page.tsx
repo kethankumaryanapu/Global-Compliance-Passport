@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from 'react';
 import { useAuth } from '@/context/AppContext';
-import MultiJurisdictionalAuditRunner from '@/components/MultiJurisdictionalAuditRunner';
 import {
   Bot,
   User,
@@ -12,7 +11,6 @@ import {
   AlertTriangle,
   CheckCircle,
   HelpCircle,
-  ShieldCheck
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -38,7 +36,6 @@ const PRESET_QUERIES = [
 
 export default function StartupAdvisor() {
   const { user } = useAuth();
-  const [activeView, setActiveView] = useState<'runner' | 'chat'>('runner');
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -119,50 +116,17 @@ Ask me a question or click one of the suggestions below to analyze compliance ga
 
   return (
     <div className="space-y-6 flex flex-col min-h-[calc(100vh-100px)]">
-      {/* Title & Mode Switcher */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 shrink-0">
-        <div className="space-y-1">
-          <h1 className="text-3xl font-extrabold tracking-tight">
-            Multi-Jurisdictional Audit & Advisor
-          </h1>
-          <p className="text-sm text-muted-foreground font-medium">
-            Deterministic regulatory rules engine (Situations 1–3) & RAG expansion advisor across IN, SG, US, and EU
-          </p>
-        </div>
-
-        <div className="inline-flex items-center p-1 rounded-2xl glass-card shrink-0">
-          <button
-            type="button"
-            onClick={() => setActiveView('runner')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-1.5 ${
-              activeView === 'runner'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Audit Runner (Situations 1–3)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveView('chat')}
-            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-1.5 ${
-              activeView === 'chat'
-                ? 'bg-primary text-primary-foreground shadow-sm'
-                : 'text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <Bot className="h-3.5 w-3.5" />
-            <span>RAG Advisor Chat</span>
-          </button>
-        </div>
+      {/* Title */}
+      <div className="space-y-1 shrink-0">
+        <h1 className="text-3xl font-extrabold tracking-tight">
+          RAG Compliance Advisor
+        </h1>
+        <p className="text-sm text-muted-foreground font-medium">
+          Query the Global Compliance Knowledge Base and verify readiness across India (IN), Singapore (SG), USA (US), and European Union (EU)
+        </p>
       </div>
 
-      {activeView === 'runner' ? (
-        <MultiJurisdictionalAuditRunner />
-      ) : (
-        <>
-          {/* Suggestion Chips */}
+      {/* Suggestion Chips */}
       <div className="flex flex-wrap gap-2.5 shrink-0">
         {PRESET_QUERIES.map((q) => (
           <button
@@ -337,8 +301,6 @@ Ask me a question or click one of the suggestions below to analyze compliance ga
           </button>
         </form>
       </div>
-        </>
-      )}
     </div>
   );
 }

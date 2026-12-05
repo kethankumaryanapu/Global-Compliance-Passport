@@ -120,7 +120,7 @@ export default function CINDecoderPreview({
       )}
 
       {/* Decoded Metadata Grid */}
-      <div className="grid grid-cols-2 gap-2 text-[13px]">
+      <div className={`grid ${compact ? 'grid-cols-2 gap-2' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3'} text-[13px]`}>
         <div className="p-2.5 rounded-xl bg-zinc-950/40 border border-border/20">
           <span className="text-xs uppercase font-semibold text-zinc-500 flex items-center gap-1">
             <Building2 className="h-3 w-3" /> Corporate Type
@@ -163,7 +163,7 @@ export default function CINDecoderPreview({
         <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
           Required Compliance Documents ({docs.length} Mandatory)
         </p>
-        <div className={`grid ${compact ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-1.5`}>
+        <div className={`grid ${compact ? 'grid-cols-1 sm:grid-cols-2 gap-1.5' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5'}`}>
           {docs.map((req) => (
             <div
               key={req.type}

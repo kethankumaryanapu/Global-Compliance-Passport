@@ -13,7 +13,6 @@ import {
   Calendar,
   Trash2,
   Eye,
-  AlertCircle,
   CheckCircle,
   Clock,
   XCircle,
@@ -261,15 +260,16 @@ export default function StartupDocuments() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-        <div className="lg:col-span-2 space-y-6">
-          <DocumentUploadZone
-            onUploadSuccess={fetchDocuments}
-            requiredDocuments={requiredDocs}
-            selectedSlotType={selectedSlotType}
-            uploadedDocuments={documents}
-          />
+      {/* Full-Width Step 1 Machine Authenticity Upload Center */}
+      <DocumentUploadZone
+        onUploadSuccess={fetchDocuments}
+        requiredDocuments={requiredDocs}
+        selectedSlotType={selectedSlotType}
+        uploadedDocuments={documents}
+      />
 
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+        <div className={selectedDoc ? 'lg:col-span-2' : 'lg:col-span-3'}>
           <div className="glass-card rounded-3xl p-6">
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-lg font-semibold text-foreground">Uploaded Credentials</h3>
@@ -389,9 +389,9 @@ export default function StartupDocuments() {
           </div>
         </div>
 
-        {/* Right Column: Original Visual Preview + Step 1 Machine Forensics */}
-        <div className="lg:col-span-1 space-y-5">
-          {selectedDoc ? (
+        {/* Right Column: Original Visual Preview + Step 1 Machine Forensics (shown when a credential is selected) */}
+        {selectedDoc && (
+          <div className="lg:col-span-1 space-y-5">
             <div className="glass-card rounded-3xl p-5 space-y-5 animate-in fade-in duration-200">
               <div className="flex justify-between items-center pb-3 border-b border-indigo-400/15">
                 <h3 className="text-base font-bold text-slate-100 flex items-center">
@@ -415,14 +415,8 @@ export default function StartupDocuments() {
                 />
               </div>
             </div>
-          ) : (
-            <div className="glass-card border-dashed rounded-3xl p-12 text-center text-sm text-slate-400 space-y-2">
-              <AlertCircle className="h-10 w-10 text-indigo-400/35 mx-auto" />
-              <p className="font-semibold text-slate-200">No Document Selected</p>
-              <p>Select any uploaded credential to inspect Step 1 Machine Authenticity checks and extracted fields.</p>
-            </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
