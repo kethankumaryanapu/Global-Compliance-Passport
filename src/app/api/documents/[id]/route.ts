@@ -2,7 +2,10 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
-import { recalculatePassportStatus } from '@/lib/passportStatus';
+import {
+  recalculatePassportStatus,
+  recomputeCompanyVerificationStatus,
+} from '@/lib/passportStatus';
 import { removeDocumentDiskFile } from '@/lib/documentStorage';
 
 export async function DELETE(
@@ -31,6 +34,43 @@ export async function DELETE(
       return NextResponse.json({ message: 'Document not found or unauthorized' }, { status: 404 });
     }
 
+    const company = await db.company.findUnique({
+      where: { id: payload.companyId },
+      select: { verificationStatus: true, adminReviewAttempts: true, cooldownUntil: true },
+    });
+
+    if (
+      company &&
+      (company.verificationStatus === 'PERMANENTLY_REJECTED' ||
+        (company.adminReviewAttempts || 0) >= 3)
+    ) {
+      return NextResponse.json(
+        {
+          message:
+            'Maximum 3 verification attempts exhausted. Entity is permanently disqualified.',
+          code: 'PERMANENTLY_REJECTED',
+        },
+        { status: 403 }
+      );
+    }
+
+    if (
+      company &&
+      company.verificationStatus === 'REJECTED_COOLDOWN' &&
+      company.cooldownUntil &&
+      new Date() < new Date(company.cooldownUntil)
+    ) {
+      return NextResponse.json(
+        {
+          message: `Document changes are locked during the 7-day cooldown period until ${new Date(
+            company.cooldownUntil
+          ).toLocaleString()}.`,
+          code: 'REJECTED_COOLDOWN',
+        },
+        { status: 403 }
+      );
+    }
+
     await removeDocumentDiskFile(doc);
 
     await db.document.delete({
@@ -47,6 +87,7 @@ export async function DELETE(
     });
 
     await recalculatePassportStatus(payload.companyId);
+    await recomputeCompanyVerificationStatus(payload.companyId);
 
     return NextResponse.json({ message: 'Document deleted successfully!' });
   } catch (error: any) {

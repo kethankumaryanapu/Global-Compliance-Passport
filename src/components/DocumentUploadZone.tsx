@@ -11,6 +11,8 @@ interface DocumentUploadZoneProps {
   requiredDocuments?: RequiredDocumentSpec[];
   selectedSlotType?: string;
   uploadedDocuments?: any[];
+  disabled?: boolean;
+  disabledMessage?: string;
 }
 
 const FALLBACK_DOCUMENT_TYPES = [
@@ -30,6 +32,8 @@ export default function DocumentUploadZone({
   requiredDocuments = [],
   selectedSlotType,
   uploadedDocuments = [],
+  disabled = false,
+  disabledMessage,
 }: DocumentUploadZoneProps) {
   const resolveSlotStatus = (slotType: string): GlassSelectOption['status'] => {
     const matching = uploadedDocuments.filter((d) => d.type === slotType);
@@ -110,7 +114,7 @@ export default function DocumentUploadZone({
   };
 
   const uploadFile = async (file: File) => {
-    if (!file) return;
+    if (!file || disabled) return;
 
     const isSupported =
       file.type === 'application/pdf' ||
@@ -176,6 +180,7 @@ export default function DocumentUploadZone({
     e.preventDefault();
     e.stopPropagation();
     setDragActive(false);
+    if (disabled) return;
     if (e.dataTransfer.files && e.dataTransfer.files[0]) {
       uploadFile(e.dataTransfer.files[0]);
     }
@@ -207,21 +212,23 @@ export default function DocumentUploadZone({
           value={docType}
           onChange={setDocType}
           options={options}
-          disabled={uploading}
+          disabled={uploading || disabled}
           placeholder="Choose compliance document slot"
         />
       </div>
 
       <div
-        onDragEnter={handleDrag}
-        onDragOver={handleDrag}
-        onDragLeave={handleDrag}
-        onDrop={handleDrop}
-        onClick={uploading ? undefined : () => fileInputRef.current?.click()}
-        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center cursor-pointer transition-all duration-200 min-h-52 ${
-          dragActive
-            ? 'border-indigo-400 bg-indigo-500/10 shadow-[0_0_25px_rgba(99,102,241,0.18)]'
-            : 'border-indigo-400/25 bg-[#070b18]/50 hover:border-indigo-400/55 hover:bg-indigo-500/5'
+        onDragEnter={disabled ? undefined : handleDrag}
+        onDragOver={disabled ? undefined : handleDrag}
+        onDragLeave={disabled ? undefined : handleDrag}
+        onDrop={disabled ? undefined : handleDrop}
+        onClick={uploading || disabled ? undefined : () => fileInputRef.current?.click()}
+        className={`border-2 border-dashed rounded-2xl p-8 flex flex-col items-center justify-center transition-all duration-200 min-h-52 ${
+          disabled
+            ? 'border-rose-500/30 bg-rose-950/15 opacity-70 cursor-not-allowed'
+            : dragActive
+            ? 'border-indigo-400 bg-indigo-500/10 shadow-[0_0_25px_rgba(99,102,241,0.18)] cursor-pointer'
+            : 'border-indigo-400/25 bg-[#070b18]/50 hover:border-indigo-400/55 hover:bg-indigo-500/5 cursor-pointer'
         } ${uploading ? 'pointer-events-none' : ''}`}
       >
         <input
@@ -229,10 +236,18 @@ export default function DocumentUploadZone({
           type="file"
           className="hidden"
           accept=".pdf,image/*,.txt,text/plain"
+          disabled={disabled}
           onChange={handleChange}
         />
 
-        {uploading ? (
+        {disabled ? (
+          <div className="text-center space-y-2 max-w-md">
+            <p className="text-base font-bold text-rose-300">Document Uploads Locked</p>
+            <p className="text-sm text-slate-400">
+              {disabledMessage || 'Uploads are temporarily locked for this entity.'}
+            </p>
+          </div>
+        ) : uploading ? (
           <div className="w-full text-center space-y-4">
             <div className="flex justify-center text-indigo-400">
               <Loader2 className="h-10 w-10 animate-spin" />

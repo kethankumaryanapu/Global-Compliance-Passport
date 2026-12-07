@@ -36,6 +36,9 @@ export async function GET() {
     }
 
     const companies = await db.company.findMany({
+      where: {
+        verificationStatus: 'PENDING_ADMIN_REVIEW',
+      },
       include: {
         user: { select: { id: true, email: true, name: true } },
         documents: {
@@ -143,6 +146,10 @@ export async function GET() {
         address: company.address,
         founderName: company.user?.name || 'Founder',
         founderEmail: company.user?.email || 'N/A',
+        verificationStatus: company.verificationStatus,
+        adminReviewAttempts: company.adminReviewAttempts || 0,
+        cooldownUntil: company.cooldownUntil,
+        lastRejectionReason: company.lastRejectionReason,
         createdAt: company.createdAt,
         passport: company.passport
           ? {

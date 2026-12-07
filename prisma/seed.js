@@ -461,6 +461,7 @@ async function main() {
       industry: 'IT / Software Services',
       country: 'India',
       address: 'Mindspace Cyberabad, Hitech City, Hyderabad, Telangana 500081',
+      verificationStatus: 'VERIFIED',
       userId: acmeUser.id,
     },
     create: {
@@ -469,6 +470,7 @@ async function main() {
       industry: 'IT / Software Services',
       country: 'India',
       address: 'Mindspace Cyberabad, Hitech City, Hyderabad, Telangana 500081',
+      verificationStatus: 'VERIFIED',
       userId: acmeUser.id,
     },
   });

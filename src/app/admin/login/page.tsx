@@ -14,7 +14,6 @@ export default function AdminLoginPage() {
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
@@ -126,16 +125,7 @@ export default function AdminLoginPage() {
           </div>
 
           {/* Controls */}
-          <div className="flex items-center justify-between text-[13px]">
-            <label className="flex items-center space-x-2 text-zinc-400 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={rememberMe}
-                onChange={(e) => setRememberMe(e.target.checked)}
-                className="rounded border-border text-primary focus:ring-primary bg-zinc-950/40"
-              />
-              <span>Remember Me</span>
-            </label>
+          <div className="flex items-center justify-end text-[13px]">
             <button
               type="button"
               onClick={() => toast.info('Administrative credential reset requires authority verification key.')}

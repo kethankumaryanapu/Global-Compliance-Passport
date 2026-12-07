@@ -5,7 +5,10 @@ import { db } from '@/lib/db';
 import { processDocumentOCR } from '@/lib/ocr';
 import { runStep1MachineVerification } from '@/lib/validationEngine';
 import { processDocumentAI } from '@/lib/aiService';
-import { recalculatePassportStatus } from '@/lib/passportStatus';
+import {
+  recalculatePassportStatus,
+  recomputeCompanyVerificationStatus,
+} from '@/lib/passportStatus';
 import { getRequiredDocumentsForCIN } from '@/lib/cinParser';
 import {
   analyzeDocumentWithFastAPI,
@@ -64,6 +67,46 @@ export async function POST(request: Request) {
     });
     if (!company) {
       return NextResponse.json({ message: 'Startup company profile not found.' }, { status: 404 });
+    }
+
+    // Enforce 3-strike permanent disqualification & 7-day resubmission cooldown
+    if (company.verificationStatus === 'PERMANENTLY_REJECTED' || (company.adminReviewAttempts || 0) >= 3) {
+      return NextResponse.json(
+        {
+          message:
+            'Maximum 3 verification attempts exhausted. This startup is permanently ineligible for a Compliance Passport.',
+          code: 'PERMANENTLY_REJECTED',
+        },
+        { status: 403 }
+      );
+    }
+
+    if (company.verificationStatus === 'REJECTED_COOLDOWN' && company.cooldownUntil) {
+      const unlockDate = new Date(company.cooldownUntil);
+      if (new Date() < unlockDate) {
+        return NextResponse.json(
+          {
+            message: `Resubmission locked during 7-day cooldown period until ${unlockDate.toLocaleString()}.`,
+            code: 'REJECTED_COOLDOWN',
+            cooldownUntil: unlockDate.toISOString(),
+          },
+          { status: 403 }
+        );
+      }
+
+      // Cooldown expired: unlock company for fresh Step 1 submissions
+      await db.company.update({
+        where: { id: company.id },
+        data: {
+          verificationStatus: 'INCOMPLETE',
+          cooldownUntil: null,
+        },
+      });
+    } else if (company.verificationStatus === 'REJECTED_COOLDOWN') {
+      await db.company.update({
+        where: { id: company.id },
+        data: { verificationStatus: 'INCOMPLETE', cooldownUntil: null },
+      });
     }
 
     const originalName = name || file.name || 'credential';
@@ -462,6 +505,7 @@ export async function POST(request: Request) {
     });
 
     const passportSummary = await recalculatePassportStatus(payload.companyId);
+    const companyVerification = await recomputeCompanyVerificationStatus(payload.companyId);
 
     const passedStep1 = finalStatus === 'PENDING_ADMIN_REVIEW';
     await db.notification.create({
@@ -500,6 +544,7 @@ export async function POST(request: Request) {
       },
       document: updatedDoc,
       passportSummary,
+      companyVerification,
     });
   } catch (error: any) {
     console.error('File upload error:', error);
@@ -531,8 +576,11 @@ export async function GET(request: Request) {
     let requiredDocuments: any[] = [];
     let parsedCin: any = null;
     let passportSummary: any = null;
+    let companyVerification: any = null;
 
     if (payload.role === 'STARTUP' && payload.companyId) {
+      companyVerification = await recomputeCompanyVerificationStatus(payload.companyId);
+
       const [company, docs] = await Promise.all([
         db.company.findUnique({
           where: { id: payload.companyId },
@@ -600,6 +648,7 @@ export async function GET(request: Request) {
       requiredDocuments,
       parsedCin,
       passportSummary,
+      companyVerification,
     });
   } catch (error) {
     console.error('Fetch documents error:', error);

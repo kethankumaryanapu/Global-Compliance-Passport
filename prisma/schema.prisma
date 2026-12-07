@@ -25,24 +25,28 @@ model User {
 }
 
 model Company {
-  id              String             @id @default(uuid())
-  name            String
-  regNumber       String             @unique
-  gcpStartupId    String?
-  logo            String?            @db.Text
-  address         String?            @db.Text
-  industry        String?
-  country         String?
-  userId          String             @unique
-  user            User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt       DateTime           @default(now())
-  updatedAt       DateTime           @updatedAt
+  id                  String              @id @default(uuid())
+  name                String
+  regNumber           String              @unique
+  gcpStartupId        String?
+  logo                String?             @db.Text
+  address             String?             @db.Text
+  industry            String?
+  country             String?
+  verificationStatus  String              @default("INCOMPLETE") // "INCOMPLETE", "PENDING_ADMIN_REVIEW", "VERIFIED", "REJECTED_COOLDOWN", "PERMANENTLY_REJECTED"
+  adminReviewAttempts Int                 @default(0)
+  cooldownUntil       DateTime?
+  lastRejectionReason String?             @db.Text
+  userId              String              @unique
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
 
   // Relations
-  documents       Document[]
-  passport        CompliancePassport?
-  requests        Request[]
-  auditLogs       AuditLog[]
+  documents           Document[]
+  passport            CompliancePassport?
+  requests            Request[]
+  auditLogs           AuditLog[]
 }
 
 model Document {

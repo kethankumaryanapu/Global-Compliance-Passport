@@ -6,8 +6,10 @@ import DocumentUploadZone from '@/components/DocumentUploadZone';
 import TwoStepProgressStepper from '@/components/TwoStepProgressStepper';
 import ForensicInspectorPanel from '@/components/ForensicInspectorPanel';
 import DocumentVisualViewer from '@/components/DocumentVisualViewer';
+import StartupVerificationBanner from '@/components/StartupVerificationBanner';
 import { StatusBadge } from '@/components/ui/PortalPrimitives';
 import type { RequiredDocumentSpec } from '@/lib/cinParser';
+import type { CompanyVerificationProgress } from '@/lib/passportStatus';
 import {
   FileText,
   Calendar,
@@ -29,6 +31,8 @@ export default function StartupDocuments() {
   const [documents, setDocuments] = useState<any[]>([]);
   const [requiredDocs, setRequiredDocs] = useState<RequiredDocumentSpec[]>([]);
   const [passportSummary, setPassportSummary] = useState<any>(null);
+  const [companyVerification, setCompanyVerification] =
+    useState<CompanyVerificationProgress | null>(null);
   const [selectedSlotType, setSelectedSlotType] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [selectedDoc, setSelectedDoc] = useState<any | null>(null);
@@ -45,6 +49,7 @@ export default function StartupDocuments() {
         setDocuments(data.documents || []);
         setRequiredDocs(data.requiredDocuments || []);
         setPassportSummary(data.passportSummary || null);
+        setCompanyVerification(data.companyVerification || null);
       }
     } catch (error) {
       console.error('Failed to load documents:', error);
@@ -162,6 +167,23 @@ export default function StartupDocuments() {
     }
   };
 
+  const isCooldownLocked = Boolean(
+    companyVerification?.verificationStatus === 'REJECTED_COOLDOWN' &&
+      companyVerification?.cooldownUntil &&
+      new Date() < new Date(companyVerification.cooldownUntil)
+  );
+  const isPermanentlyRejected =
+    companyVerification?.verificationStatus === 'PERMANENTLY_REJECTED' ||
+    (companyVerification?.adminReviewAttempts || 0) >= 3;
+  const isUploadLocked = isCooldownLocked || isPermanentlyRejected;
+  const lockMessage = isPermanentlyRejected
+    ? '3 of 3 Admin review attempts rejected. This entity cannot obtain a Compliance Passport.'
+    : isCooldownLocked
+    ? `Resubmission locked during 7-day cooldown until ${new Date(
+        companyVerification!.cooldownUntil!
+      ).toLocaleString()}.`
+    : undefined;
+
   return (
     <div className="space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -196,6 +218,8 @@ export default function StartupDocuments() {
           </div>
         )}
       </div>
+
+      <StartupVerificationBanner verification={companyVerification} />
 
       <input
         ref={replaceFileInputRef}
@@ -266,6 +290,8 @@ export default function StartupDocuments() {
         requiredDocuments={requiredDocs}
         selectedSlotType={selectedSlotType}
         uploadedDocuments={documents}
+        disabled={isUploadLocked}
+        disabledMessage={lockMessage}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -359,23 +385,25 @@ export default function StartupDocuments() {
                             <Download className="h-4 w-4" />
                           </a>
                           <button
+                            disabled={isUploadLocked}
                             onClick={(e) => {
                               e.stopPropagation();
                               triggerReplace(doc.id, doc.type);
                             }}
-                            className="px-2.5 py-1 hover:text-primary hover:bg-neutral-800/40 rounded-lg transition-colors inline-flex items-center gap-1 border border-border/40 font-semibold"
-                            title="Re-upload file"
+                            className="px-2.5 py-1 hover:text-primary hover:bg-neutral-800/40 rounded-lg transition-colors inline-flex items-center gap-1 border border-border/40 font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={isUploadLocked ? lockMessage : 'Re-upload file'}
                           >
                             <Upload className="h-3.5 w-3.5" />
                             <span>{isRejected ? 'Re-upload' : 'Replace'}</span>
                           </button>
                           <button
+                            disabled={isUploadLocked}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleDelete(doc.id);
                             }}
-                            className="p-1.5 hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors"
-                            title="Delete file"
+                            className="p-1.5 hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                            title={isUploadLocked ? lockMessage : 'Delete file'}
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>

@@ -5,6 +5,8 @@ import { useAuth } from '@/context/AppContext';
 import DashboardCards from '@/components/DashboardCards';
 import CINDecoderPreview from '@/components/CINDecoderPreview';
 import VerifiedPassportBadge from '@/components/VerifiedPassportBadge';
+import StartupVerificationBanner from '@/components/StartupVerificationBanner';
+import type { CompanyVerificationProgress } from '@/lib/passportStatus';
 import { StatutoryIdPill } from '@/components/ui/PortalPrimitives';
 import {
   ArrowRight,
@@ -30,6 +32,7 @@ interface StartupDashboardData {
     pendingReqs: number;
   };
   regNumber: string;
+  companyVerification: CompanyVerificationProgress | null;
 }
 
 export default function StartupDashboard() {
@@ -48,6 +51,7 @@ export default function StartupDashboard() {
       pendingReqs: 0,
     },
     regNumber: '',
+    companyVerification: null,
   });
 
   const loadDashboardData = async () => {
@@ -109,6 +113,7 @@ export default function StartupDashboard() {
           pendingReqs,
         },
         regNumber: passport?.regNumber || user?.regNumber || '',
+        companyVerification: docsData.companyVerification || null,
       });
     } catch (error) {
       console.error('Failed to load dashboard data:', error);
@@ -173,6 +178,9 @@ export default function StartupDashboard() {
           <ExternalLink className="ml-1.5 h-3.5 w-3.5" />
         </Link>
       </div>
+
+      {/* Verification Lifecycle Status Alert */}
+      <StartupVerificationBanner verification={data.companyVerification} />
 
       {/* 4-Step Onboarding Progress Strip */}
       {(() => {

@@ -42,6 +42,126 @@ export function normalizeDocTypeCode(type: string): string {
   return t;
 }
 
+export type CompanyVerificationState =
+  | 'INCOMPLETE'
+  | 'PENDING_ADMIN_REVIEW'
+  | 'VERIFIED'
+  | 'REJECTED_COOLDOWN'
+  | 'PERMANENTLY_REJECTED';
+
+export interface CompanyVerificationProgress {
+  verificationStatus: CompanyVerificationState;
+  adminReviewAttempts: number;
+  cooldownUntil: string | null;
+  lastRejectionReason: string | null;
+  step1PassedCount: number;
+  totalRequiredCount: number;
+}
+
+/**
+ * Recomputes a company's verificationStatus based on CIN mandatory Step 1 completion,
+ * Step 2 Admin verification, 7-day cooldown expiry, and 3-attempt lifetime cap.
+ */
+export async function recomputeCompanyVerificationStatus(
+  companyId: string
+): Promise<CompanyVerificationProgress> {
+  const company = await db.company.findUnique({
+    where: { id: companyId },
+    include: {
+      documents: {
+        select: { id: true, type: true, status: true },
+        orderBy: { createdAt: 'desc' },
+      },
+    },
+  });
+
+  if (!company) {
+    return {
+      verificationStatus: 'INCOMPLETE',
+      adminReviewAttempts: 0,
+      cooldownUntil: null,
+      lastRejectionReason: null,
+      step1PassedCount: 0,
+      totalRequiredCount: 0,
+    };
+  }
+
+  const { requirements } = getRequiredDocumentsForCIN(company.regNumber);
+  const totalRequiredCount = requirements.length;
+
+  const step1PassedSet = new Set<string>();
+  const verifiedSet = new Set<string>();
+  for (const doc of company.documents) {
+    const code = normalizeDocTypeCode(doc.type);
+    if (
+      doc.status === 'PENDING_ADMIN_REVIEW' ||
+      doc.status === 'VERIFIED' ||
+      doc.status === 'Verified'
+    ) {
+      step1PassedSet.add(code);
+    }
+    if (doc.status === 'VERIFIED' || doc.status === 'Verified') {
+      verifiedSet.add(code);
+    }
+  }
+
+  let step1PassedCount = 0;
+  let verifiedRequiredCount = 0;
+  for (const req of requirements) {
+    const reqCode = normalizeDocTypeCode(req.type);
+    if (step1PassedSet.has(reqCode)) step1PassedCount += 1;
+    if (verifiedSet.has(reqCode)) verifiedRequiredCount += 1;
+  }
+
+  const attempts = company.adminReviewAttempts || 0;
+  const now = new Date();
+  let nextStatus: CompanyVerificationState;
+  let nextCooldownUntil: Date | null = company.cooldownUntil;
+
+  if (company.verificationStatus === 'PERMANENTLY_REJECTED' || attempts >= 3) {
+    nextStatus = 'PERMANENTLY_REJECTED';
+    nextCooldownUntil = null;
+  } else if (
+    company.verificationStatus === 'REJECTED_COOLDOWN' &&
+    company.cooldownUntil &&
+    now < new Date(company.cooldownUntil)
+  ) {
+    nextStatus = 'REJECTED_COOLDOWN';
+  } else {
+    nextCooldownUntil = null;
+    if (totalRequiredCount > 0 && verifiedRequiredCount === totalRequiredCount) {
+      nextStatus = 'VERIFIED';
+    } else if (totalRequiredCount > 0 && step1PassedCount === totalRequiredCount) {
+      nextStatus = 'PENDING_ADMIN_REVIEW';
+    } else {
+      nextStatus = 'INCOMPLETE';
+    }
+  }
+
+  const cooldownChanged =
+    (nextCooldownUntil?.toISOString() || null) !==
+    (company.cooldownUntil ? new Date(company.cooldownUntil).toISOString() : null);
+
+  if (nextStatus !== company.verificationStatus || cooldownChanged) {
+    await db.company.update({
+      where: { id: company.id },
+      data: {
+        verificationStatus: nextStatus,
+        cooldownUntil: nextCooldownUntil,
+      },
+    });
+  }
+
+  return {
+    verificationStatus: nextStatus,
+    adminReviewAttempts: attempts,
+    cooldownUntil: nextCooldownUntil ? nextCooldownUntil.toISOString() : null,
+    lastRejectionReason: company.lastRejectionReason || null,
+    step1PassedCount,
+    totalRequiredCount,
+  };
+}
+
 export interface PassportStatusSummary {
   passportStatus: 'VERIFIED' | 'PENDING_VERIFICATION' | 'REVOKED';
   verifiedCount: number;

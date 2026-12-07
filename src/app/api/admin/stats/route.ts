@@ -13,10 +13,12 @@ export async function GET() {
     if (!payload || payload.role !== 'ADMIN') return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
 
     const totalCompanies = await db.company.count();
+    const verifiedCompanies = await db.company.count({
+      where: { verificationStatus: 'VERIFIED' },
+    });
     const passportsIssued = await db.compliancePassport.count({
       where: { status: 'VERIFIED' },
     });
-    const verifiedCompanies = passportsIssued;
     const totalInstitutions = await db.institution.count();
 
     const documents = await db.document.findMany({
@@ -29,11 +31,10 @@ export async function GET() {
         type: true,
       },
     });
-    const pendingDocsList = documents.filter(
-      (d) => d.status === 'PENDING_ADMIN_REVIEW' || d.status === 'UPLOADED' || d.status === 'PROCESSING'
-    );
-    const pendingVerification = pendingDocsList.length;
-    const pendingStartupsCount = new Set(pendingDocsList.map((d) => d.companyId)).size;
+    const pendingStartupsCount = await db.company.count({
+      where: { verificationStatus: 'PENDING_ADMIN_REVIEW' },
+    });
+    const pendingVerification = pendingStartupsCount;
     const rejectedDocuments = documents.filter(
       (d) => d.status === 'REJECTED' || d.status === 'AUTO_REJECTED'
     ).length;

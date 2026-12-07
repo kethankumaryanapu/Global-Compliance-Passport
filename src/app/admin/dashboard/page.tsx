@@ -1,20 +1,13 @@
 'use client';
 
 import { useState, useEffect, Suspense } from 'react';
-import Link from 'next/link';
 import { useAuth } from '@/context/AppContext';
 import { useSearchParams } from 'next/navigation';
 import {
   Search,
   Loader2,
-  ShieldCheck,
-  Building,
-  History,
-  ArrowRight,
-  Clock,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { StatutoryIdPill } from '@/components/ui/PortalPrimitives';
 
 // Admin Sub-Views
 import AdminOverview from '@/components/admin/AdminOverview';
@@ -22,7 +15,6 @@ import AdminQueue from '@/components/admin/AdminQueue';
 import AdminReviewModal from '@/components/admin/AdminReviewModal';
 import AdminCompanies from '@/components/admin/AdminCompanies';
 import AdminInstitutions from '@/components/admin/AdminInstitutions';
-import AdminPassports from '@/components/admin/AdminPassports';
 import AdminAuditLogs from '@/components/admin/AdminAuditLogs';
 import AdminRules from '@/components/admin/AdminRules';
 import AdminSettings from '@/components/admin/AdminSettings';
@@ -165,8 +157,6 @@ function AdminDashboardContent() {
             onSelectDoc={setSelectedDoc}
           />
         );
-      case 'passports':
-        return <AdminPassports passports={passports} onActionComplete={fetchAdminData} />;
       case 'logs':
         return <AdminAuditLogs logs={logs} />;
       case 'rules':
@@ -187,8 +177,6 @@ function AdminDashboardContent() {
       </main>
     );
   }
-
-  const unreadAlertsCount = documents.filter((d) => d.status === 'PENDING_ADMIN_REVIEW').length;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
@@ -252,7 +240,7 @@ function AdminDashboardContent() {
                       onClick={() => {
                         setSearchResults(null);
                         setGlobalQuery('');
-                        window.location.href = `/admin/passports`;
+                        window.location.href = '/admin/startups';
                       }}
                       className="text-xs font-mono text-foreground p-1 hover:bg-neutral-800/50 rounded cursor-pointer truncate"
                     >
@@ -300,142 +288,24 @@ function AdminDashboardContent() {
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto p-6 md:p-8 relative radial-glow">
         <div className="max-w-7xl mx-auto space-y-6 pb-12">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-            <div className="lg:col-span-2 space-y-6">
-              {renderActiveView()}
-            </div>
-
-            {/* Right Panel: Selected Document Modal OR Live Step 2 Queue & Recent Activity */}
-            <div className="lg:col-span-1 space-y-5">
-              {selectedDoc ? (
+          {selectedDoc ? (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+              <div className="lg:col-span-2 space-y-6">
+                {renderActiveView()}
+              </div>
+              <div className="lg:col-span-1 space-y-5">
                 <AdminReviewModal
                   document={selectedDoc}
                   onClose={() => setSelectedDoc(null)}
                   onActionComplete={fetchAdminData}
                 />
-              ) : (() => {
-                const pendingByCompany = companies
-                  .map((c) => {
-                    const pendingCount = (c.documents || []).filter(
-                      (d: any) =>
-                        d.status === 'PENDING_ADMIN_REVIEW' ||
-                        d.status === 'UPLOADED' ||
-                        d.status === 'PROCESSING'
-                    ).length;
-                    return { company: c, pendingCount };
-                  })
-                  .filter((item) => item.pendingCount > 0)
-                  .slice(0, 5);
-
-                return (
-                  <div className="glass-card rounded-3xl p-5 space-y-5">
-                    <div className="flex items-center justify-between pb-3 border-b border-indigo-400/15">
-                      <div className="space-y-0.5">
-                        <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                          <Clock className="h-4 w-4 text-amber-300" />
-                          <span>Recent Step 2 Queue &amp; Activity</span>
-                        </h3>
-                        <p className="text-[13px] text-slate-400">
-                          Startups awaiting visual inspection ({unreadAlertsCount} pending)
-                        </p>
-                      </div>
-                      <Link
-                        href="/admin/verify"
-                        className="text-[13px] font-bold text-indigo-300 hover:underline inline-flex items-center shrink-0"
-                      >
-                        Queue <ArrowRight className="h-3 w-3 ml-0.5" />
-                      </Link>
-                    </div>
-
-                    {pendingByCompany.length === 0 ? (
-                      <div className="rounded-2xl border border-emerald-400/25 bg-emerald-500/8 p-4 text-center space-y-1.5">
-                        <ShieldCheck className="h-6 w-6 text-emerald-300 mx-auto" />
-                        <p className="text-sm font-bold text-emerald-200">Step 2 Queue Clear</p>
-                        <p className="text-[13px] text-slate-400">
-                          All authentic filings have been inspected.
-                        </p>
-                      </div>
-                    ) : (
-                      <div className="space-y-2.5">
-                        {pendingByCompany.map(({ company, pendingCount }) => (
-                          <div
-                            key={company.id}
-                            className="rounded-2xl bg-[#070b18]/75 border border-amber-400/25 hover:border-amber-400/50 p-3.5 transition-colors space-y-2"
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div className="min-w-0 space-y-1">
-                                <p className="text-sm font-bold text-slate-100 flex items-center gap-1.5 truncate">
-                                  <Building className="h-3.5 w-3.5 text-indigo-300 shrink-0" />
-                                  <span className="truncate">{company.name}</span>
-                                </p>
-                                <StatutoryIdPill value={company.regNumber || 'N/A'} />
-                              </div>
-                              <span className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/35 text-amber-300 text-xs font-extrabold shrink-0">
-                                {pendingCount} Pending
-                              </span>
-                            </div>
-
-                            <div className="flex items-center justify-between pt-1">
-                              <span className="text-xs text-slate-400 truncate">
-                                {company.industry || 'Corporate'}
-                              </span>
-                              <Link
-                                href={`/admin/verify?companyId=${company.id}`}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-400/35 text-indigo-200 text-[13px] font-bold transition-colors"
-                              >
-                                <span>Inspect</span>
-                                <ArrowRight className="h-3 w-3" />
-                              </Link>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    <div className="space-y-2.5 pt-2 border-t border-indigo-400/15">
-                      <div className="flex items-center justify-between">
-                        <span className="text-xs font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-                          <History className="h-3.5 w-3.5 text-indigo-300" />
-                          Recent Platform Activity
-                        </span>
-                        <Link href="/admin/logs" className="text-xs font-bold text-indigo-300 hover:underline">
-                          All Logs
-                        </Link>
-                      </div>
-
-                      {logs.length === 0 ? (
-                        <p className="text-[13px] text-slate-400">No recent platform events logged.</p>
-                      ) : (
-                        <div className="space-y-2">
-                          {logs.slice(0, 4).map((log) => (
-                            <div
-                              key={log.id}
-                              className="rounded-xl bg-[#070b18]/65 border border-indigo-400/10 p-2.5 space-y-0.5"
-                            >
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <span className="font-bold text-indigo-300 uppercase">
-                                  {log.action}
-                                </span>
-                                <span className="text-slate-400 font-mono">
-                                  {new Date(log.createdAt).toLocaleTimeString([], {
-                                    hour: '2-digit',
-                                    minute: '2-digit',
-                                  })}
-                                </span>
-                              </div>
-                              <p className="text-[13px] text-slate-300 truncate" title={log.details}>
-                                {log.details}
-                              </p>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                );
-              })()}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="w-full space-y-6">
+              {renderActiveView()}
+            </div>
+          )}
         </div>
       </div>
     </div>

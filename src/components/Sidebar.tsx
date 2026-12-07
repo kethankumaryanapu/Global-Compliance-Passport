@@ -67,9 +67,11 @@ export default function Sidebar() {
         const res = await fetch('/api/admin/stats', { cache: 'no-store' });
         if (!res.ok || !active) return;
         const data = await res.json();
-        const pendingDocs = Number(data?.stats?.pendingVerification ?? 0);
+        const pendingStartups = Number(
+          data?.stats?.pendingStartupsCount ?? data?.stats?.pendingVerification ?? 0
+        );
         if (active) {
-          setPendingReviewCount(pendingDocs);
+          setPendingReviewCount(pendingStartups);
         }
       } catch {
         // Ignore transient polling failures
@@ -130,9 +132,8 @@ export default function Sidebar() {
             icon: ShieldCheck,
             badge: pendingReviewCount,
           },
-          { name: 'Compliance Passports', href: '/admin/passports', icon: Award },
           { name: 'Registered Startups', href: '/admin/startups', icon: Building },
-          { name: 'Audit & Crypto Logs', href: '/admin/logs', icon: History },
+          { name: 'Audit Logs', href: '/admin/logs', icon: History },
         ];
       case 'INSTITUTION':
         return [
