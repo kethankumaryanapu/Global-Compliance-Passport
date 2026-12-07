@@ -10,6 +10,7 @@ import StartupVerificationBanner from '@/components/StartupVerificationBanner';
 import { StatusBadge } from '@/components/ui/PortalPrimitives';
 import type { RequiredDocumentSpec } from '@/lib/cinParser';
 import type { CompanyVerificationProgress } from '@/lib/passportStatus';
+import { generateImagePreviewDataUrl } from '@/lib/clientImagePreview';
 import {
   FileText,
   Calendar,
@@ -113,10 +114,15 @@ export default function StartupDocuments() {
       const deleteRes = await fetch(`/api/documents/${replacingDocId}`, { method: 'DELETE' });
       if (!deleteRes.ok) throw new Error('Failed to clear previous document.');
 
+      const preview = await generateImagePreviewDataUrl(file);
       const formData = new FormData();
       formData.append('file', file);
       formData.append('type', replacingType);
       formData.append('name', file.name);
+      if (preview) {
+        formData.append('previewDataUrl', preview.previewDataUrl);
+        formData.append('previewMimeType', preview.previewMimeType);
+      }
 
       const uploadRes = await fetch('/api/documents/upload', { method: 'POST', body: formData });
       const raw = await uploadRes.text();

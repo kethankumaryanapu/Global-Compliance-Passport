@@ -59,15 +59,25 @@ export async function GET(
       );
     }
 
-    const absolutePath = resolveDocumentDiskPath(doc);
     let fileBuffer: Buffer | null = null;
+    let servedFromDb = false;
 
-    if (absolutePath) {
-      fileBuffer = await fs.promises.readFile(absolutePath);
-    } else if (doc.fileData) {
+    // 1. Prioritize PostgreSQL fileData fallback (survives ephemeral container restarts)
+    if (doc.fileData && doc.fileData.trim()) {
       fileBuffer = decodeDocumentBase64Fallback(doc.fileData);
+      servedFromDb = Boolean(fileBuffer);
     }
 
+    // 2. Fallback to local disk storage (supports both flat storage/uploads and legacy paths)
+    let resolvedDiskPath: string | null = null;
+    if (!fileBuffer) {
+      resolvedDiskPath = resolveDocumentDiskPath(doc);
+      if (resolvedDiskPath) {
+        fileBuffer = await fs.promises.readFile(resolvedDiskPath);
+      }
+    }
+
+    // 3. Return 404 only when BOTH PostgreSQL fileData and local disk file are missing
     if (!fileBuffer) {
       return NextResponse.json(
         {
@@ -79,10 +89,10 @@ export async function GET(
       );
     }
 
-    const inferredMime = inferMimeType(absolutePath || doc.name, doc.mimeType);
-    const contentType = absolutePath
-      ? inferredMime
-      : sniffBufferMimeType(fileBuffer, inferredMime);
+    const inferredMime = inferMimeType(resolvedDiskPath || doc.name, doc.mimeType);
+    const contentType = servedFromDb
+      ? doc.mimeType || sniffBufferMimeType(fileBuffer, inferredMime)
+      : inferredMime;
     const safeDownloadName = sanitizeUploadFilename(doc.name);
 
     return new NextResponse(new Uint8Array(fileBuffer), {
@@ -91,7 +101,7 @@ export async function GET(
         'Content-Type': contentType,
         'Content-Length': String(fileBuffer.length),
         'Content-Disposition': `inline; filename="${safeDownloadName}"`,
-        'Cache-Control': 'private, no-store',
+        'Cache-Control': 'private, max-age=3600',
         'X-Content-Type-Options': 'nosniff',
       },
     });

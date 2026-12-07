@@ -25,6 +25,7 @@ import {
   inferMimeType,
   removeDocumentDiskFile,
   saveOriginalDocumentFile,
+  stripDataUrlPrefix,
 } from '@/lib/documentStorage';
 import {
   ensureCompanySyncedWithFastAPI,
@@ -58,6 +59,14 @@ export async function POST(request: Request) {
     const file = formData.get('file') as File;
     const type = String(formData.get('type') || '').trim();
     const name = String(formData.get('name') || file?.name || 'credential').trim();
+    const previewDataUrlRaw = formData.get('previewDataUrl');
+    const previewMimeRaw = formData.get('previewMimeType');
+    const clientPreviewBase64 =
+      typeof previewDataUrlRaw === 'string' ? stripDataUrlPrefix(previewDataUrlRaw) : null;
+    const clientPreviewMime =
+      typeof previewMimeRaw === 'string' && previewMimeRaw.trim()
+        ? previewMimeRaw.trim().toLowerCase()
+        : 'image/jpeg';
 
     if (!file || !type) {
       return NextResponse.json(
@@ -114,8 +123,18 @@ export async function POST(request: Request) {
     }
 
     const originalName = name || file.name || 'credential';
-    const detectedMime = inferMimeType(originalName, file.type);
+    const rawFileMime = (file.type || '').trim().toLowerCase();
+    const detectedMime =
+      rawFileMime && rawFileMime !== 'application/octet-stream'
+        ? rawFileMime
+        : inferMimeType(originalName, file.type);
     const fileBuffer = Buffer.from(await file.arrayBuffer());
+
+    // Always persist base64 fallback on create (prefer client canvas JPEG preview, else raw file up to 10 MB)
+    const initialFileData = clientPreviewBase64 || encodeDocumentBase64Fallback(fileBuffer);
+    const initialStoredMime = clientPreviewBase64
+      ? clientPreviewMime
+      : rawFileMime || detectedMime || 'application/octet-stream';
 
     // Create initial document record to allocate canonical UUID
     const doc = await db.document.create({
@@ -123,7 +142,8 @@ export async function POST(request: Request) {
         name: originalName,
         type,
         url: '',
-        mimeType: detectedMime,
+        fileData: initialFileData,
+        mimeType: initialStoredMime,
         status: 'PROCESSING',
         ocrData: '{}',
         companyId: payload.companyId,
@@ -134,7 +154,7 @@ export async function POST(request: Request) {
       },
     });
 
-    // Save raw original bytes to storage/uploads/<companyId>/<documentId>_<safeFileName>
+    // Save raw original bytes to storage/uploads/<docId>_<safeFileName> (try/catch safe)
     const { relativePath: relativeFilePath, absolutePath: absoluteFilePath } =
       await saveOriginalDocumentFile(payload.companyId, doc.id, originalName, fileBuffer);
     const protectedStreamUrl = `/api/documents/${doc.id}/file`;
@@ -144,7 +164,8 @@ export async function POST(request: Request) {
       data: {
         url: protectedStreamUrl,
         filePath: relativeFilePath,
-        mimeType: detectedMime,
+        fileData: initialFileData,
+        mimeType: initialStoredMime,
       },
       select: { id: true },
     });
@@ -513,19 +534,22 @@ export async function POST(request: Request) {
       mimeType: detectedMime,
     });
 
-    // Persist compact base64 fallback (compressed <=1400px JPEG when >800KB, or raw <=2MB)
-    const compactFileData =
-      compactPreviewBase64 && compactPreviewBase64.length <= 2 * 1024 * 1024 * 1.37
-        ? compactPreviewBase64
-        : encodeDocumentBase64Fallback(fileBuffer);
+    // Always preserve non-null fileData + matching mimeType in PostgreSQL
+    const finalFileData =
+      clientPreviewBase64 || compactPreviewBase64 || encodeDocumentBase64Fallback(fileBuffer);
+    const finalMimeType = clientPreviewBase64
+      ? clientPreviewMime
+      : compactPreviewBase64
+      ? 'image/jpeg'
+      : initialStoredMime;
 
     const updatedDoc = await db.document.update({
       where: { id: doc.id },
       data: {
         status: finalStatus,
         type,
-        fileData: compactFileData,
-        mimeType: detectedMime,
+        fileData: finalFileData,
+        mimeType: finalMimeType,
         ocrData: storedOcrPayload,
         expiryDate: parsedExpiry,
         comments: storedCommentsPayload,

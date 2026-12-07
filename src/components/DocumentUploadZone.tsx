@@ -5,6 +5,7 @@ import { UploadCloud, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { RequiredDocumentSpec } from '@/lib/cinParser';
 import { normalizeDocTypeCode } from '@/lib/passportStatus';
+import { generateImagePreviewDataUrl } from '@/lib/clientImagePreview';
 import { GlassSelect, type GlassSelectOption } from '@/components/ui/PortalPrimitives';
 
 interface DocumentUploadZoneProps {
@@ -137,10 +138,15 @@ export default function DocumentUploadZone({
     }, 450);
 
     try {
+      const preview = await generateImagePreviewDataUrl(file);
       const formData = new FormData();
       formData.append('file', file);
       formData.append('type', docType);
       formData.append('name', file.name);
+      if (preview) {
+        formData.append('previewDataUrl', preview.previewDataUrl);
+        formData.append('previewMimeType', preview.previewMimeType);
+      }
 
       const response = await fetch('/api/documents/upload', {
         method: 'POST',

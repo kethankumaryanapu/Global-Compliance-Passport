@@ -3,7 +3,7 @@ import path from 'path';
 
 export const STORAGE_UPLOADS_ROOT = path.resolve(process.cwd(), 'storage', 'uploads');
 export const LEGACY_UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
-export const MAX_INLINE_FILE_DATA_BYTES = 2 * 1024 * 1024; // 2 MB compact cap for fast PostgreSQL writes
+export const MAX_INLINE_FILE_DATA_BYTES = 10 * 1024 * 1024; // 10 MB inline fallback cap
 
 export const DOCUMENT_SAFE_SELECT = {
   id: true,
@@ -22,6 +22,18 @@ export const DOCUMENT_SAFE_SELECT = {
   updatedAt: true,
 } as const;
 
+export function stripDataUrlPrefix(value?: string | null): string | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const commaIdx = trimmed.indexOf(',');
+  const payload =
+    trimmed.startsWith('data:') && commaIdx !== -1
+      ? trimmed.slice(commaIdx + 1).trim()
+      : trimmed;
+  return payload || null;
+}
+
 export function encodeDocumentBase64Fallback(buffer: Buffer): string | null {
   if (!buffer || buffer.length === 0 || buffer.length > MAX_INLINE_FILE_DATA_BYTES) {
     return null;
@@ -30,12 +42,7 @@ export function encodeDocumentBase64Fallback(buffer: Buffer): string | null {
 }
 
 export function decodeDocumentBase64Fallback(fileData?: string | null): Buffer | null {
-  if (!fileData) return null;
-  const trimmed = fileData.trim();
-  if (!trimmed) return null;
-  const base64Payload = trimmed.startsWith('data:')
-    ? trimmed.slice(trimmed.indexOf(',') + 1)
-    : trimmed;
+  const base64Payload = stripDataUrlPrefix(fileData);
   if (!base64Payload) return null;
   const decoded = Buffer.from(base64Payload, 'base64');
   return decoded.length > 0 ? decoded : null;
@@ -95,22 +102,24 @@ function isWithinDirectory(candidate: string, allowedRoot: string): boolean {
 }
 
 export async function saveOriginalDocumentFile(
-  companyId: string,
+  _companyId: string,
   documentId: string,
   filename: string,
   buffer: Buffer
-): Promise<{ relativePath: string; absolutePath: string }> {
-  const safeCompany = sanitizeUploadFilename(companyId);
-  const safeName = sanitizeUploadFilename(filename);
-  const targetDir = path.join(STORAGE_UPLOADS_ROOT, safeCompany);
-  await fs.promises.mkdir(targetDir, { recursive: true });
+): Promise<{ relativePath: string; absolutePath: string; diskSaved: boolean }> {
+  const safeFileName = `${documentId}_${sanitizeUploadFilename(filename)}`;
+  const targetDir = path.join(process.cwd(), 'storage', 'uploads');
+  const absolutePath = path.join(targetDir, safeFileName);
+  const relativePath = path.posix.join('storage', 'uploads', safeFileName);
 
-  const fileNameOnDisk = `${documentId}_${safeName}`;
-  const absolutePath = path.join(targetDir, fileNameOnDisk);
-  await fs.promises.writeFile(absolutePath, buffer);
-
-  const relativePath = path.posix.join('storage', 'uploads', safeCompany, fileNameOnDisk);
-  return { relativePath, absolutePath };
+  try {
+    await fs.promises.mkdir(targetDir, { recursive: true });
+    await fs.promises.writeFile(absolutePath, buffer);
+    return { relativePath, absolutePath, diskSaved: true };
+  } catch (err) {
+    console.warn('Disk document write skipped (using PostgreSQL fileData fallback):', err);
+    return { relativePath, absolutePath, diskSaved: false };
+  }
 }
 
 export function resolveDocumentDiskPath(doc: {
@@ -121,8 +130,18 @@ export function resolveDocumentDiskPath(doc: {
   const candidates: Array<{ abs: string; root: string }> = [];
 
   if (doc.filePath) {
+    if (path.isAbsolute(doc.filePath)) {
+      candidates.push({
+        abs: path.resolve(doc.filePath),
+        root: STORAGE_UPLOADS_ROOT,
+      });
+    }
     candidates.push({
-      abs: path.resolve(process.cwd(), doc.filePath),
+      abs: path.join(process.cwd(), doc.filePath),
+      root: STORAGE_UPLOADS_ROOT,
+    });
+    candidates.push({
+      abs: path.join(STORAGE_UPLOADS_ROOT, path.basename(doc.filePath)),
       root: STORAGE_UPLOADS_ROOT,
     });
   }
@@ -132,7 +151,7 @@ export function resolveDocumentDiskPath(doc: {
       const parsed = JSON.parse(doc.ocrData);
       if (parsed?.storagePath) {
         candidates.push({
-          abs: path.resolve(process.cwd(), String(parsed.storagePath)),
+          abs: path.join(process.cwd(), String(parsed.storagePath)),
           root: STORAGE_UPLOADS_ROOT,
         });
       }
