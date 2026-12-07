@@ -4,10 +4,11 @@ import { useState, useRef, useEffect, useMemo } from 'react';
 import { UploadCloud, FileText, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import type { RequiredDocumentSpec } from '@/lib/cinParser';
+import { normalizeDocTypeCode } from '@/lib/passportStatus';
 import { GlassSelect, type GlassSelectOption } from '@/components/ui/PortalPrimitives';
 
 interface DocumentUploadZoneProps {
-  onUploadSuccess: () => void;
+  onUploadSuccess: () => void | Promise<void>;
   requiredDocuments?: RequiredDocumentSpec[];
   selectedSlotType?: string;
   uploadedDocuments?: any[];
@@ -36,17 +37,16 @@ export default function DocumentUploadZone({
   disabledMessage,
 }: DocumentUploadZoneProps) {
   const resolveSlotStatus = (slotType: string): GlassSelectOption['status'] => {
-    const matching = uploadedDocuments.filter((d) => d.type === slotType);
+    const targetNorm = normalizeDocTypeCode(slotType);
+    const matching = uploadedDocuments.filter(
+      (d) => normalizeDocTypeCode(d.type) === targetNorm
+    );
     if (matching.length === 0) return 'required';
     if (matching.some((d) => d.status === 'VERIFIED' || d.status === 'Verified')) return 'verified';
-    if (
-      matching.some(
-        (d) =>
-          d.status === 'PENDING_ADMIN_REVIEW' ||
-          d.status === 'PROCESSING' ||
-          d.status === 'UPLOADED'
-      )
-    ) {
+    if (matching.some((d) => d.status === 'PENDING_ADMIN_REVIEW' || d.status === 'AUTHENTIC')) {
+      return 'step1_passed';
+    }
+    if (matching.some((d) => d.status === 'PROCESSING' || d.status === 'UPLOADED')) {
       return 'pending';
     }
     if (
@@ -128,8 +128,13 @@ export default function DocumentUploadZone({
     }
 
     setUploading(true);
-    setUploadStep('Step 1: Running 6-Stage Forensics & Statutory Verification...');
+    setUploadStep('35% Uploading file...');
     setProgress(35);
+
+    const stageTimer = setTimeout(() => {
+      setProgress((prev) => (prev < 70 ? 70 : prev));
+      setUploadStep('70% Running Step 1 OCR & Forensics...');
+    }, 450);
 
     try {
       const formData = new FormData();
@@ -137,42 +142,52 @@ export default function DocumentUploadZone({
       formData.append('type', docType);
       formData.append('name', file.name);
 
-      const response = await fetch('/api/documents', {
+      const response = await fetch('/api/documents/upload', {
         method: 'POST',
         body: formData,
       });
 
-      const data = await response.json();
+      const raw = await response.text();
+      let data: any = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: 'Server returned an incomplete response. Refreshing status...' };
+      }
+
+      clearTimeout(stageTimer);
+
       if (!response.ok) {
-        throw new Error(data.message || 'Failed to upload document');
+        throw new Error(data.error || data.message || 'Failed to upload document');
       }
 
       setProgress(100);
-      if (data.status === 'PENDING_ADMIN_REVIEW') {
-        setUploadStep('Step 1 Passed — Queued for Step 2 Admin Review!');
-        toast.success('Step 1 Passed: Machine Authentic — Awaiting Admin Verification');
+      if (data.status === 'PENDING_ADMIN_REVIEW' || data.status === 'AUTHENTIC') {
+        setUploadStep('100% Complete — Step 1 Passed!');
+        toast.success('Step 1 Passed: Machine Authentic — Queued once all required docs pass');
       } else {
-        setUploadStep('Machine Rejected — Fake / Tampered / Statutory Mismatch');
+        setUploadStep('100% Complete — Step 1 Rejected');
         const reasons =
           data.forensicReport?.failureReasons || data.step1Report?.reasons || [];
         toast.error(
-          `Machine Rejected: ${reasons.join(' ') || 'Please upload an authentic document.'}`
+          `Auto-Rejected: ${reasons.join(' ') || 'Please upload a valid matching document.'}`
         );
       }
-
-      onUploadSuccess();
-
+    } catch (error: any) {
+      clearTimeout(stageTimer);
+      console.error(error);
+      toast.error(error?.message || 'File upload failed');
+    } finally {
+      try {
+        await onUploadSuccess();
+      } catch {
+        // Ignore refresh error
+      }
       setTimeout(() => {
         setUploading(false);
         setProgress(0);
         setUploadStep('');
-      }, 900);
-    } catch (error: any) {
-      console.error(error);
-      toast.error(error.message || 'File upload failed');
-      setUploading(false);
-      setProgress(0);
-      setUploadStep('');
+      }, 650);
     }
   };
 

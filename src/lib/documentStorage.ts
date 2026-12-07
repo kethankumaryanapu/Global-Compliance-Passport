@@ -3,7 +3,7 @@ import path from 'path';
 
 export const STORAGE_UPLOADS_ROOT = path.resolve(process.cwd(), 'storage', 'uploads');
 export const LEGACY_UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
-export const MAX_INLINE_FILE_DATA_BYTES = 5 * 1024 * 1024; // 5 MB
+export const MAX_INLINE_FILE_DATA_BYTES = 2 * 1024 * 1024; // 2 MB compact cap for fast PostgreSQL writes
 
 export const DOCUMENT_SAFE_SELECT = {
   id: true,
@@ -39,6 +39,22 @@ export function decodeDocumentBase64Fallback(fileData?: string | null): Buffer |
   if (!base64Payload) return null;
   const decoded = Buffer.from(base64Payload, 'base64');
   return decoded.length > 0 ? decoded : null;
+}
+
+export function sniffBufferMimeType(buffer: Buffer, fallbackMime: string): string {
+  if (buffer.length >= 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+    return 'image/png';
+  }
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (buffer.length >= 12 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    return 'image/webp';
+  }
+  if (buffer.length >= 5 && buffer.subarray(0, 5).toString('ascii') === '%PDF-') {
+    return 'application/pdf';
+  }
+  return fallbackMime;
 }
 
 const EXT_TO_MIME: Record<string, string> = {

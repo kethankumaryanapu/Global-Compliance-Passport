@@ -1,11 +1,13 @@
 """FastAPI microservice for Global Compliance Passport (GCP)."""
 
+import gc
 import json
 from contextlib import asynccontextmanager
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -18,9 +20,13 @@ from database import Base, engine, get_db
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize SQLite schema and cryptographic keys on startup."""
+    """Initialize SQLite schema, cryptographic keys, and singleton RapidOCR engine on startup."""
     Base.metadata.create_all(bind=engine)
     crypto_service.ensure_keys_exist()
+    try:
+        document_verifier._get_ocr_engine()
+    except Exception as exc:
+        print(f"[Startup] RapidOCR singleton warmup deferred: {exc}")
     yield
 
 
@@ -153,18 +159,37 @@ async def analyze_compliance_document(
     registered_cin: str = Form(...),
     existing_pan: Optional[str] = Form(default=None),
     existing_gstin: Optional[str] = Form(default=None),
-) -> Dict[str, Any]:
+) -> Any:
     """Run the 6-stage forensic & statutory authenticity pipeline on an uploaded credential."""
-    file_bytes = await file.read()
-    return document_verifier.analyze_document(
-        file_bytes=file_bytes,
-        filename=file.filename or "credential",
-        target_slot=target_slot,
-        company_name=company_name,
-        registered_cin=registered_cin,
-        existing_pan=existing_pan,
-        existing_gstin=existing_gstin,
-    )
+    try:
+        file_bytes = await file.read()
+        result = document_verifier.analyze_document(
+            file_bytes=file_bytes,
+            filename=file.filename or "credential",
+            target_slot=target_slot,
+            company_name=company_name,
+            registered_cin=registered_cin,
+            existing_pan=existing_pan,
+            existing_gstin=existing_gstin,
+        )
+        return JSONResponse(status_code=200, content=result)
+    except Exception as exc:
+        return JSONResponse(
+            status_code=500,
+            content={
+                "verdict": "FAKE_OR_TAMPERED",
+                "recommendedStatus": "AUTO_REJECTED",
+                "detectedDocType": "Unprocessed Document",
+                "sha256Hash": "",
+                "analysisLatencyMs": 0.0,
+                "extractedFields": {},
+                "forensicChecks": [],
+                "failureReasons": [f"Verification engine error: {exc}"],
+                "error": f"Verification engine encountered an internal error: {exc}",
+            },
+        )
+    finally:
+        gc.collect()
 
 
 @app.post("/api/gcp/startups", status_code=status.HTTP_201_CREATED)

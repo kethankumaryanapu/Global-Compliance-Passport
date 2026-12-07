@@ -118,20 +118,26 @@ export default function StartupDocuments() {
       formData.append('type', replacingType);
       formData.append('name', file.name);
 
-      const uploadRes = await fetch('/api/documents', { method: 'POST', body: formData });
-      const data = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(data.message || 'Re-upload failed');
-
-      if (data.status === 'PENDING_ADMIN_REVIEW') {
-        toast.success('Step 1 Passed: Machine Authentic — Awaiting Admin Verification');
-      } else {
-        toast.error(`Machine Rejected: ${(data.step1Report?.reasons || []).join(' ')}`);
+      const uploadRes = await fetch('/api/documents/upload', { method: 'POST', body: formData });
+      const raw = await uploadRes.text();
+      let data: any = {};
+      try {
+        data = raw ? JSON.parse(raw) : {};
+      } catch {
+        data = { error: 'Server returned an incomplete response. Refreshing status...' };
       }
-      fetchDocuments();
+      if (!uploadRes.ok) throw new Error(data.error || data.message || 'Re-upload failed');
+
+      if (data.status === 'PENDING_ADMIN_REVIEW' || data.status === 'AUTHENTIC') {
+        toast.success('Step 1 Passed: Machine Authentic — Ready for Admin Verification');
+      } else {
+        toast.error(`Auto-Rejected: ${(data.step1Report?.reasons || []).join(' ')}`);
+      }
       setSelectedDoc(null);
     } catch (error: any) {
       toast.error(error.message || 'Replacement failed');
     } finally {
+      await fetchDocuments();
       setLoading(false);
       setReplacingDocId(null);
       setReplacingType(null);
@@ -155,13 +161,17 @@ export default function StartupDocuments() {
     switch (status) {
       case 'VERIFIED':
       case 'Verified':
-        return <StatusBadge status="VERIFIED" label="Verified (Step 2 Complete)" />;
+        return <StatusBadge status="VERIFIED" label="VERIFIED" />;
       case 'PENDING_ADMIN_REVIEW':
-        return <StatusBadge status="PENDING_ADMIN_REVIEW" label="Step 1 Passed — Awaiting Admin" />;
+      case 'AUTHENTIC':
+        return <StatusBadge status="STEP_1_PASSED" label="STEP 1 PASSED" />;
+      case 'PROCESSING':
+      case 'UPLOADED':
+        return <StatusBadge status="PROCESSING" label="PROCESSING" />;
       case 'AUTO_REJECTED':
-        return <StatusBadge status="AUTO_REJECTED" label="Machine Rejected — Re-upload Required" />;
+        return <StatusBadge status="AUTO_REJECTED" label="AUTO_REJECTED" />;
       case 'REJECTED':
-        return <StatusBadge status="REJECTED" label="Admin Rejected" />;
+        return <StatusBadge status="REJECTED" label="REJECTED" />;
       default:
         return <StatusBadge status={status} label={status} />;
     }

@@ -1,4 +1,7 @@
 import { NextResponse } from 'next/server';
+
+export const maxDuration = 60;
+export const dynamic = 'force-dynamic';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
@@ -20,6 +23,7 @@ import {
   DOCUMENT_SAFE_SELECT,
   encodeDocumentBase64Fallback,
   inferMimeType,
+  removeDocumentDiskFile,
   saveOriginalDocumentFile,
 } from '@/lib/documentStorage';
 import {
@@ -124,23 +128,25 @@ export async function POST(request: Request) {
         ocrData: '{}',
         companyId: payload.companyId,
       },
+      select: {
+        id: true,
+        name: true,
+      },
     });
 
     // Save raw original bytes to storage/uploads/<companyId>/<documentId>_<safeFileName>
-    // AND persist base64 fallback (<= 5 MB) in PostgreSQL to survive ephemeral disk wipes
     const { relativePath: relativeFilePath, absolutePath: absoluteFilePath } =
       await saveOriginalDocumentFile(payload.companyId, doc.id, originalName, fileBuffer);
     const protectedStreamUrl = `/api/documents/${doc.id}/file`;
-    const fileDataFallback = encodeDocumentBase64Fallback(fileBuffer);
 
     await db.document.update({
       where: { id: doc.id },
       data: {
         url: protectedStreamUrl,
         filePath: relativeFilePath,
-        fileData: fileDataFallback,
         mimeType: detectedMime,
       },
+      select: { id: true },
     });
 
     await db.auditLog.create({
@@ -204,6 +210,24 @@ export async function POST(request: Request) {
         }
       }
     } catch (fastApiErr: any) {
+      const isWarmupOrTimeout =
+        Boolean(fastApiErr?.isWarmup) ||
+        fastApiErr?.status === 503 ||
+        fastApiErr?.name === 'TimeoutError' ||
+        fastApiErr?.name === 'AbortError';
+
+      if (isWarmupOrTimeout) {
+        await db.document.delete({ where: { id: doc.id } }).catch(() => {});
+        await removeDocumentDiskFile({ filePath: relativeFilePath, url: protectedStreamUrl });
+        return NextResponse.json(
+          {
+            error: 'Verification engine is warming up. Please retry in 5 seconds.',
+            message: 'Verification engine is warming up. Please retry in 5 seconds.',
+          },
+          { status: 503 }
+        );
+      }
+
       console.warn(
         'FastAPI forensic analyzer unavailable, falling back to local Step 1 validator:',
         fastApiErr?.message
@@ -293,10 +317,18 @@ export async function POST(request: Request) {
       // Optional AI enrichment; deterministic forensic verification proceeds regardless
     }
 
-    // Step 1B: Global Database Anti-Duplicate Fraud Checks against prisma/dev.db
-    const failureReasons = [...(forensicReport.failureReasons || [])];
-    const forensicChecks = [...(forensicReport.forensicChecks || [])];
-    const extracted = { ...(forensicReport.extractedFields || {}) };
+    // Strip internal preview payload from forensicReport before saving comments/returning JSON
+    const {
+      compactPreviewBase64,
+      compactPreviewMime: _compactPreviewMime,
+      ...sanitizedReport
+    } = forensicReport;
+
+    // Step 1B: Global Database Anti-Duplicate Fraud Checks against PostgreSQL
+    const failureReasons = [...(sanitizedReport.failureReasons || [])];
+    const forensicChecks = [...(sanitizedReport.forensicChecks || [])];
+    const extracted = { ...(sanitizedReport.extractedFields || {}) };
+    forensicReport = sanitizedReport;
 
     // 1. Check SHA-256 duplicate across other companies
     const duplicateHashDoc = await db.document.findFirst({
@@ -481,11 +513,19 @@ export async function POST(request: Request) {
       mimeType: detectedMime,
     });
 
+    // Persist compact base64 fallback (compressed <=1400px JPEG when >800KB, or raw <=2MB)
+    const compactFileData =
+      compactPreviewBase64 && compactPreviewBase64.length <= 2 * 1024 * 1024 * 1.37
+        ? compactPreviewBase64
+        : encodeDocumentBase64Fallback(fileBuffer);
+
     const updatedDoc = await db.document.update({
       where: { id: doc.id },
       data: {
         status: finalStatus,
         type,
+        fileData: compactFileData,
+        mimeType: detectedMime,
         ocrData: storedOcrPayload,
         expiryDate: parsedExpiry,
         comments: storedCommentsPayload,
@@ -548,8 +588,9 @@ export async function POST(request: Request) {
     });
   } catch (error: any) {
     console.error('File upload error:', error);
+    const errMsg = error?.message || 'Internal server error occurred.';
     return NextResponse.json(
-      { message: error.message || 'Internal server error occurred.' },
+      { error: errMsg, message: errMsg },
       { status: 500 }
     );
   }

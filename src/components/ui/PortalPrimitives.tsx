@@ -58,7 +58,10 @@ export function StatutoryIdPill({
 
 export type CanonicalStatus =
   | 'VERIFIED'
+  | 'STEP_1_PASSED'
+  | 'AUTHENTIC'
   | 'PENDING_ADMIN_REVIEW'
+  | 'PROCESSING'
   | 'AUTO_REJECTED'
   | 'REJECTED'
   | 'REVOKED'
@@ -87,13 +90,24 @@ export function StatusBadge({ status, label, size = 'xs', className = '' }: Stat
     );
   }
 
-  if (norm === 'PENDING_ADMIN_REVIEW' || norm === 'PENDING' || norm === 'PROCESSING' || norm === 'UPLOADED') {
+  if (norm === 'STEP_1_PASSED' || norm === 'AUTHENTIC' || norm === 'PENDING_ADMIN_REVIEW') {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded-full font-bold bg-indigo-500/15 border border-emerald-400/40 text-emerald-300 shrink-0 ${sizeCls} ${className}`}
+      >
+        <CheckCircle2 className="h-3 w-3 text-emerald-300 shrink-0" />
+        <span>{label || 'STEP 1 PASSED'}</span>
+      </span>
+    );
+  }
+
+  if (norm === 'PENDING' || norm === 'PROCESSING' || norm === 'UPLOADED') {
     return (
       <span
         className={`inline-flex items-center gap-1 rounded-full font-bold bg-amber-500/12 border border-amber-400/35 text-amber-300 shrink-0 ${sizeCls} ${className}`}
       >
         <Clock className="h-3 w-3 shrink-0" />
-        <span>{label || (norm === 'PENDING_ADMIN_REVIEW' ? 'PENDING_ADMIN_REVIEW' : norm)}</span>
+        <span>{label || norm}</span>
       </span>
     );
   }
@@ -124,7 +138,7 @@ export interface GlassSelectOption {
   label: string;
   badge?: string;
   sublabel?: string;
-  status?: 'verified' | 'pending' | 'rejected' | 'required';
+  status?: 'verified' | 'step1_passed' | 'pending' | 'rejected' | 'required';
 }
 
 interface GlassSelectProps {
@@ -144,8 +158,12 @@ const OPTION_STATUS_STYLE: Record<
     text: '✓ Verified',
     badgeClass: 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300',
   },
+  step1_passed: {
+    text: '✓ Step 1 Passed',
+    badgeClass: 'bg-indigo-500/15 border-emerald-400/40 text-emerald-300',
+  },
   pending: {
-    text: 'Pending',
+    text: 'Processing',
     badgeClass: 'bg-amber-500/15 border-amber-400/35 text-amber-300',
   },
   rejected: {

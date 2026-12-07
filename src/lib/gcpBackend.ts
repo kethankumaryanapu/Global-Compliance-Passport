@@ -393,6 +393,8 @@ export interface DocumentForensicReport {
   extractedFields: Record<string, unknown>;
   forensicChecks: ForensicCheckItem[];
   failureReasons: string[];
+  compactPreviewBase64?: string;
+  compactPreviewMime?: string;
 }
 
 export async function analyzeDocumentWithFastAPI(params: {
@@ -424,19 +426,33 @@ export async function analyzeDocumentWithFastAPI(params: {
     method: 'POST',
     body: formData,
     cache: 'no-store',
+    signal: AbortSignal.timeout(45000),
   });
 
-  const text = await response.text();
-  let parsed: any = {};
+  const rawText = await response.text();
+  let parsed: any = null;
+  let invalidJson = false;
   try {
-    parsed = text ? JSON.parse(text) : {};
+    parsed = rawText && rawText.trim() ? JSON.parse(rawText) : null;
   } catch {
-    parsed = { detail: text };
+    invalidJson = true;
+  }
+
+  if (invalidJson || !parsed || typeof parsed !== 'object') {
+    const err = new Error('Verification engine is warming up. Please retry in 5 seconds.');
+    (err as any).status = 503;
+    (err as any).isWarmup = true;
+    throw err;
   }
 
   if (!response.ok) {
-    const err = new Error(parsed?.detail || parsed?.message || `Forensic analyzer error (${response.status})`);
+    const err = new Error(
+      parsed?.error || parsed?.detail || parsed?.message || `Forensic analyzer error (${response.status})`
+    );
     (err as any).status = response.status;
+    if (response.status >= 502) {
+      (err as any).isWarmup = true;
+    }
     throw err;
   }
 

@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import base64
 import difflib
+import gc
 import hashlib
 import io
 import re
@@ -478,31 +480,69 @@ def _detect_magic_format(file_bytes: bytes, filename: str) -> Tuple[str, Optiona
     return actual, None
 
 
+MAX_OCR_IMAGE_DIMENSION = 1400
+COMPACT_PREVIEW_THRESHOLD_BYTES = 800 * 1024
+
+
+def _open_normalized_rgb(img_bytes: bytes) -> Tuple[Any, Tuple[int, int]]:
+    """Open image bytes, flatten alpha onto white RGB, and return (rgb_img, (orig_w, orig_h))."""
+    with Image.open(io.BytesIO(img_bytes)) as im:
+        im.load()
+        orig_size = im.size
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[3])
+            rgb = bg
+        else:
+            rgb = im.convert("RGB")
+    return rgb, orig_size
+
+
+def _resize_proportionally(rgb: Any, max_dim: int = MAX_OCR_IMAGE_DIMENSION, min_upscale_width: int = 0) -> Any:
+    """Resize RGB image proportionally so max(width, height) <= max_dim; optionally upscale small scans."""
+    w, h = rgb.size
+    if w <= 0 or h <= 0:
+        return rgb
+    # BICUBIC avoids LANCZOS ringing halos around crisp dark text during OCR/downscaling
+    resampler = getattr(Image, "Resampling", Image).BICUBIC
+    max_side = max(w, h)
+    if max_side > max_dim:
+        scale = float(max_dim) / float(max_side)
+        new_size = (max(1, int(round(w * scale))), max(1, int(round(h * scale))))
+        return rgb.resize(new_size, resampler)
+    if min_upscale_width > 0 and w < min_upscale_width:
+        scale = min(float(max_dim) / float(max_side), float(min_upscale_width) / float(w))
+        if scale > 1.05:
+            new_size = (max(w, int(round(w * scale))), max(h, int(round(h * scale))))
+            return rgb.resize(new_size, resampler)
+    return rgb
+
+
+def _build_compact_preview_b64(img_bytes: bytes) -> Tuple[Optional[str], Optional[str]]:
+    """Compress oversized (>800 KB) uploaded images to a compact <=1400px RGB JPEG for fast DB storage."""
+    if Image is None or len(img_bytes) <= COMPACT_PREVIEW_THRESHOLD_BYTES:
+        return None, None
+    try:
+        rgb, _ = _open_normalized_rgb(img_bytes)
+        rgb = _resize_proportionally(rgb, max_dim=MAX_OCR_IMAGE_DIMENSION)
+        out = io.BytesIO()
+        rgb.save(out, format="JPEG", quality=82, optimize=True)
+        return base64.b64encode(out.getvalue()).decode("ascii"), "image/jpeg"
+    except Exception:
+        return None, None
+
+
 def _preprocess_image_for_ocr(img_bytes: bytes) -> bytes:
-    """Normalize image to white-composited RGB and lightly upscale if width < 1000px."""
+    """Normalize image to white-composited RGB, cap max side to 1400px, and lightly upscale tiny images."""
     if Image is None:
         return img_bytes
     try:
-        with Image.open(io.BytesIO(img_bytes)) as im:
-            im.load()
-            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
-                rgba = im.convert("RGBA")
-                bg = Image.new("RGB", rgba.size, (255, 255, 255))
-                bg.paste(rgba, mask=rgba.split()[3])
-                rgb = bg
-            else:
-                rgb = im.convert("RGB")
-
-            w, h = rgb.size
-            if 0 < w < 1000:
-                scale = min(2.0, 1200.0 / float(w))
-                new_size = (max(w, int(round(w * scale))), max(h, int(round(h * scale))))
-                resampler = getattr(Image, "Resampling", Image).LANCZOS
-                rgb = rgb.resize(new_size, resampler)
-
-            out = io.BytesIO()
-            rgb.save(out, format="PNG")
-            return out.getvalue()
+        rgb, _ = _open_normalized_rgb(img_bytes)
+        rgb = _resize_proportionally(rgb, max_dim=MAX_OCR_IMAGE_DIMENSION, min_upscale_width=1000)
+        out = io.BytesIO()
+        rgb.save(out, format="PNG")
+        return out.getvalue()
     except Exception:
         return img_bytes
 
@@ -621,9 +661,15 @@ def _analyze_image_ela_and_metadata(img_bytes: bytes) -> Tuple[str, str]:
                         f"TAMPERED_METADATA: Image metadata/XMP contains editing software marker '{tool}'.",
                     )
 
-            # Error Level Analysis (recompress at quality=90 & measure localized variance anomaly)
+            # Error Level Analysis (downscale >1400px first for Render 512MB RAM safety)
             if ImageChops is not None and np is not None:
-                rgb = raw_img.convert("RGB")
+                if raw_img.mode in ("RGBA", "LA") or (raw_img.mode == "P" and "transparency" in raw_img.info):
+                    rgba = raw_img.convert("RGBA")
+                    rgb = Image.new("RGB", rgba.size, (255, 255, 255))
+                    rgb.paste(rgba, mask=rgba.split()[3])
+                else:
+                    rgb = raw_img.convert("RGB")
+                rgb = _resize_proportionally(rgb, max_dim=MAX_OCR_IMAGE_DIMENSION)
                 recomp_buf = io.BytesIO()
                 rgb.save(recomp_buf, format="JPEG", quality=90)
                 recomp_buf.seek(0)
@@ -1009,7 +1055,30 @@ def analyze_document(
     existing_pan: Optional[str] = None,
     existing_gstin: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Run deterministic 6-stage forensic & statutory authenticity analysis."""
+    try:
+        return _run_analyze_document_pipeline(
+            file_bytes=file_bytes,
+            filename=filename,
+            target_slot=target_slot,
+            company_name=company_name,
+            registered_cin=registered_cin,
+            existing_pan=existing_pan,
+            existing_gstin=existing_gstin,
+        )
+    finally:
+        gc.collect()
+
+
+def _run_analyze_document_pipeline(
+    file_bytes: bytes,
+    filename: str,
+    target_slot: str,
+    company_name: str,
+    registered_cin: str,
+    existing_pan: Optional[str] = None,
+    existing_gstin: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Execute 6-stage deterministic forensic & statutory authenticity analysis."""
     t0 = time.perf_counter()
 
     slot_code = _normalize_slot(target_slot)
@@ -1672,7 +1741,13 @@ def analyze_document(
     recommended_status = "AUTO_REJECTED" if has_fail else "PENDING_ADMIN_REVIEW"
     latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
-    return {
+    compact_b64, compact_mime = (
+        _build_compact_preview_b64(file_bytes)
+        if fmt in {"PNG", "JPEG", "WEBP"}
+        else (None, None)
+    )
+
+    result: Dict[str, Any] = {
         "verdict": verdict,
         "recommendedStatus": recommended_status,
         "detectedDocType": detected_label,
@@ -1683,3 +1758,7 @@ def analyze_document(
         "forensicChecks": forensic_checks,
         "failureReasons": list(dict.fromkeys(failure_reasons)),
     }
+    if compact_b64:
+        result["compactPreviewBase64"] = compact_b64
+        result["compactPreviewMime"] = compact_mime
+    return result

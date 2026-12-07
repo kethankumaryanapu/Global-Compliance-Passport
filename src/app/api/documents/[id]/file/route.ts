@@ -8,6 +8,7 @@ import {
   inferMimeType,
   resolveDocumentDiskPath,
   sanitizeUploadFilename,
+  sniffBufferMimeType,
 } from '@/lib/documentStorage';
 
 export async function GET(
@@ -78,7 +79,10 @@ export async function GET(
       );
     }
 
-    const contentType = inferMimeType(absolutePath || doc.name, doc.mimeType);
+    const inferredMime = inferMimeType(absolutePath || doc.name, doc.mimeType);
+    const contentType = absolutePath
+      ? inferredMime
+      : sniffBufferMimeType(fileBuffer, inferredMime);
     const safeDownloadName = sanitizeUploadFilename(doc.name);
 
     return new NextResponse(new Uint8Array(fileBuffer), {
