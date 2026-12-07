@@ -23,21 +23,48 @@ const PAN_REGEX = /^[A-Z]{3}[PCHFATBLJG][A-Z](?!0000)\d{4}[A-Z]$/;
 const GSTIN_REGEX = /^\d{2}[A-Z]{3}[PCHFATBLJG][A-Z](?!0000)\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const FSSAI_REGEX = /^\d{14}$/;
 
-function getJaccardSimilarity(str1: string, str2: string): number {
-  const clean = (s: string) =>
-    s
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, '')
-      .split(/\s+/)
-      .filter(Boolean);
+const JUNK_NEGATIVE_KEYWORDS = [
+  'BUS PASS',
+  'TSRTC',
+  'TICKET',
+  'STUDENT ID',
+  'HALL TICKET',
+  'MARKSHEET',
+  'GROCERY',
+  'INVOICE',
+];
 
-  const set1 = new Set(clean(str1));
-  const set2 = new Set(clean(str2));
-  if (set1.size === 0 && set2.size === 0) return 1.0;
+function normalizeCoreCompanyTokens(str: string): string[] {
+  return (str || '')
+    .toLowerCase()
+    .replace(/\b(private\s+limited|pvt\.?\s*ltd\.?|limited|ltd\.?|llp|\(opc\)|opc|inc\.?|corp\.?|co\.?)\b/gi, ' ')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter((t) => t.length >= 2);
+}
 
-  const intersection = new Set([...set1].filter((x) => set2.has(x)));
-  const union = new Set([...set1, ...set2]);
-  return intersection.size / union.size;
+function getTokenOverlap(companyName: string, textOrExtracted: string): number {
+  const targetTokens = normalizeCoreCompanyTokens(companyName);
+  if (targetTokens.length === 0) return 1.0;
+  const hayTokens = new Set(normalizeCoreCompanyTokens(textOrExtracted));
+  const matched = targetTokens.filter((t) => hayTokens.has(t)).length;
+  return matched / targetTokens.length;
+}
+
+function verifyGstinMod36Checksum(gstin: string): boolean {
+  const clean = (gstin || '').trim().toUpperCase();
+  if (!GSTIN_REGEX.test(clean)) return false;
+  const alphabet = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  let total = 0;
+  for (let idx = 0; idx < 14; idx += 1) {
+    const cp = alphabet.indexOf(clean[idx]);
+    if (cp < 0) return false;
+    const factor = idx % 2 === 0 ? 1 : 2;
+    const product = cp * factor;
+    total += Math.floor(product / 36) + (product % 36);
+  }
+  const checkChar = alphabet[(36 - (total % 36)) % 36];
+  return clean[14] === checkChar;
 }
 
 /**
@@ -77,22 +104,28 @@ export async function runStep1MachineVerification(params: {
   });
 
   // 1. OCR Readability
+  const collapsedUpper = ocrText.replace(/\s+/g, ' ').trim().toUpperCase();
   const nonEmptyValues = Object.values(ocrFields).filter(
     (v) => v !== null && v !== undefined && String(v).trim().length > 0
   );
-  const ocrReadable = ocrText.trim().length >= 15 && nonEmptyValues.length > 0;
+  const ocrReadable = collapsedUpper.length >= 20 && nonEmptyValues.length > 0;
   if (!ocrReadable) {
-    reasons.push('Document text or structured metadata could not be read clearly.');
+    reasons.push('AUTO_REJECTED: Unreadable or non-document image.');
   }
 
-  // 2. Document Type Alignment
-  const typeAlignment =
+  // 2. Document Type Alignment & Negative Junk Guard
+  const hasJunkKeyword = JUNK_NEGATIVE_KEYWORDS.some((kw) => collapsedUpper.includes(kw));
+  let typeAlignment =
     expectedCode === 'OTHER' ||
     expectedCode === detectedCode ||
     (expectedCode === 'KYC' && ['PAN', 'PASSPORT', 'KYC'].includes(detectedCode));
+
+  if (expectedCode !== 'OTHER' && hasJunkKeyword && detectedCode !== expectedCode) {
+    typeAlignment = false;
+  }
   if (!typeAlignment) {
     reasons.push(
-      `Document type mismatch: expected ${expectedCode}, but detected ${detectedFriendlyType}.`
+      `Document type mismatch: Uploaded file does not match required ${expectedCode} format (missing statutory headers/IDs; detected ${detectedFriendlyType}).`
     );
   }
 
@@ -120,9 +153,9 @@ export async function runStep1MachineVerification(params: {
     }
   } else if (expectedCode === 'GST') {
     const gstVal = String(ocrFields.gstin || ocrFields.gstNumber || '').trim().toUpperCase();
-    if (!gstVal || !GSTIN_REGEX.test(gstVal)) {
+    if (!gstVal || !verifyGstinMod36Checksum(gstVal)) {
       patternValid = false;
-      reasons.push(`Invalid 15-character GSTIN pattern '${gstVal || 'MISSING'}'.`);
+      reasons.push(`Invalid 15-character GSTIN or Mod-36 checksum failure '${gstVal || 'MISSING'}'.`);
     }
   } else if (expectedCode === 'FSSAI') {
     const fssaiVal = String(ocrFields.licenseNumber || '').trim();
@@ -130,7 +163,7 @@ export async function runStep1MachineVerification(params: {
       patternValid = false;
       reasons.push(`Invalid 14-digit FSSAI License pattern '${fssaiVal || 'MISSING'}'.`);
     }
-  } else {
+  } else if (!['MOA_AOA', 'BOARD_RESOLUTION', 'OTHER'].includes(expectedCode)) {
     const hasRef = Boolean(
       ocrFields.cin ||
         ocrFields.licenseNumber ||
@@ -146,11 +179,11 @@ export async function runStep1MachineVerification(params: {
     }
   }
 
-  // 4. Company Identity & CIN Cross-Check
+  // 4. Company Identity & CIN Cross-Check (70% token overlap)
   let companyIdentityMatch = true;
   if (company) {
-    const extractedCin = String(ocrFields.cin || '').trim().toUpperCase();
-    const registeredCin = (company.regNumber || '').trim().toUpperCase();
+    const extractedCin = String(ocrFields.cin || '').replace(/\s+/g, '').trim().toUpperCase();
+    const registeredCin = (company.regNumber || '').replace(/\s+/g, '').trim().toUpperCase();
     if (
       extractedCin &&
       (CIN_REGEX.test(registeredCin) || LLPIN_REGEX.test(registeredCin)) &&
@@ -166,13 +199,14 @@ export async function runStep1MachineVerification(params: {
       ocrFields.legalName ||
       ocrFields.companyName ||
       ocrFields.establishmentName ||
-      ocrFields.name;
-    if (extractedName && company.name) {
-      const sim = getJaccardSimilarity(String(extractedName), company.name);
-      if (sim < 0.45) {
+      ocrFields.name ||
+      '';
+    if (company.name) {
+      const overlap = getTokenOverlap(company.name, `${extractedName} ${ocrText}`);
+      if (overlap < 0.7) {
         companyIdentityMatch = false;
         reasons.push(
-          `Company name mismatch: document entity '${extractedName}' does not match '${company.name}'.`
+          `Company name mismatch: document entity '${extractedName || 'NONE'}' does not match '${company.name}' (token overlap ${overlap.toFixed(2)} < 0.70).`
         );
       }
     }

@@ -122,6 +122,7 @@ STATE_JURISDICTION_HINTS: Dict[str, Tuple[str, ...]] = {
 VALID_CIN_ENTITY_CODES = {"PTC", "PLC", "OPC", "NPL", "GOI", "SGC", "FTC", "GAP", "ULT"}
 
 CIN_REGEX = re.compile(r"\b([UL]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6})\b")
+FLEXIBLE_CIN_REGEX = re.compile(r"\b([UL]\s*\d{5}\s*[A-Z]{2}\s*\d{4}\s*[A-Z]{3}\s*\d{6})\b")
 LLPIN_REGEX = re.compile(r"\b([A-Z]{3}-?\d{4})\b")
 PAN_REGEX = re.compile(r"\b([A-Z]{5}\d{4}[A-Z])\b")
 GSTIN_REGEX = re.compile(r"\b(\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z])\b")
@@ -137,6 +138,7 @@ TAMPER_TOOL_KEYWORDS = (
     "photoshop",
     "canva",
     "gimp",
+    "figma",
     "picsart",
     "ms paint",
     "mspaint",
@@ -147,6 +149,139 @@ TAMPER_TOOL_KEYWORDS = (
     "photopea",
     "snapseed",
 )
+
+JUNK_NEGATIVE_KEYWORDS = (
+    "BUS PASS",
+    "TSRTC",
+    "TICKET",
+    "STUDENT ID",
+    "HALL TICKET",
+    "MARKSHEET",
+    "GROCERY",
+    "INVOICE",
+)
+
+# Minimum statutory header keywords required per slot (tested on collapsed punctuation-normalized uppercase text)
+SLOT_HEADER_REQUIREMENTS: Dict[str, Tuple[int, Tuple[str, ...]]] = {
+    "INCORPORATION": (
+        2,
+        (
+            "CERTIFICATE OF INCORPORATION",
+            "MINISTRY OF CORPORATE AFFAIRS",
+            "COMPANIES ACT",
+            "REGISTRAR OF COMPANIES",
+            "CENTRAL REGISTRATION CENTRE",
+            "FORM INC-11",
+        ),
+    ),
+    "MOA_AOA": (
+        2,
+        (
+            "MEMORANDUM OF ASSOCIATION",
+            "ARTICLES OF ASSOCIATION",
+            "INC-33",
+            "INC-34",
+            "E-MOA",
+            "E-AOA",
+            "MAIN OBJECTS",
+            "AUTHORIZED SHARE CAPITAL",
+            "LIABILITY OF MEMBERS",
+        ),
+    ),
+    "PAN": (
+        2,
+        (
+            "INCOME TAX DEPARTMENT",
+            "PERMANENT ACCOUNT NUMBER",
+            "GOVT OF INDIA",
+            "GOVERNMENT OF INDIA",
+            "DATE OF INCORPORATION",
+        ),
+    ),
+    "GST": (
+        2,
+        (
+            "GST",
+            "REG-06",
+            "GSTIN",
+            "REGISTRATION CERTIFICATE",
+            "LEGAL NAME",
+            "TRADE NAME",
+            "CONSTITUTION OF BUSINESS",
+            "GSTN",
+            "GOODS AND SERVICES TAX",
+        ),
+    ),
+    "BOARD_RESOLUTION": (
+        2,
+        (
+            "SHARE CERTIFICATE",
+            "SH-1",
+            "EQUITY SHARES",
+            "DISTINCTIVE NUMBERS",
+            "FOLIO NO",
+            "FOLIO NUMBER",
+            "BOARD RESOLUTION",
+            "CERTIFIED TRUE COPY",
+            "AUTHORIZED SIGNATORY",
+        ),
+    ),
+    "FSSAI": (
+        2,
+        (
+            "FSSAI",
+            "FOOD SAFETY",
+            "STANDARDS AUTHORITY OF INDIA",
+            "FORM C",
+            "STATE LICENSE",
+            "CENTRAL LICENSE",
+            "KIND OF BUSINESS",
+            "DESIGNATED OFFICER",
+        ),
+    ),
+    "INC_3": (
+        1,
+        ("FORM INC-3", "NOMINEE CONSENT", "CONSENT OF NOMINEE", "ONE PERSON COMPANY"),
+    ),
+    "INC_20A": (
+        1,
+        ("FORM INC-20A", "COMMENCEMENT OF BUSINESS"),
+    ),
+    "SEBI_LISTING": (
+        1,
+        ("LISTING AGREEMENT", "SEBI", "LODR"),
+    ),
+    "SECTION_8_LICENSE": (
+        1,
+        ("FORM INC-16", "SECTION 8", "12A", "80G"),
+    ),
+    "STPI_SHOPS": (
+        1,
+        (
+            "SOFTWARE TECHNOLOGY PARKS OF INDIA",
+            "STPI",
+            "SHOPS AND ESTABLISHMENTS",
+            "SHOPS & ESTABLISHMENT",
+            "DEPARTMENT OF LABOUR",
+        ),
+    ),
+    "DPIIT": (
+        1,
+        ("DPIIT", "STARTUP INDIA", "DEPARTMENT FOR PROMOTION OF INDUSTRY"),
+    ),
+    "KYC": (
+        1,
+        (
+            "DIRECTOR IDENTIFICATION NUMBER",
+            "DIR-3 KYC",
+            "DIRECTOR KYC",
+            "DIN",
+            "PERMANENT ACCOUNT NUMBER",
+            "AADHAAR",
+            "PASSPORT",
+        ),
+    ),
+}
 
 SLOT_LABELS: Dict[str, str] = {
     "INCORPORATION": "[Layer 1] Certificate of Incorporation (COI)",
@@ -245,7 +380,11 @@ def _normalize_slot(slot: str) -> str:
         return "PAN"
     if s == "GST" or "GST" in s:
         return "GST"
-    if s == "BOARD_RESOLUTION" or "BOARD RESOLUTION" in s or "SHARE CERTIFICATE" in s:
+    if (
+        s in {"BOARD_RESOLUTION", "SHARE_CERT", "BOARD_RES"}
+        or "BOARD RESOLUTION" in s
+        or "SHARE CERTIFICATE" in s
+    ):
         return "BOARD_RESOLUTION"
     if s == "INC_3" or "INC-3" in s or "NOMINEE" in s:
         return "INC_3"
@@ -261,8 +400,10 @@ def _normalize_slot(slot: str) -> str:
         return "LLP_AGREEMENT"
     if s == "FSSAI" or "FSSAI" in s:
         return "FSSAI"
-    if s == "STPI_SHOPS" or "STPI" in s or "SHOPS & ESTABLISHMENT" in s:
+    if s in {"STPI_SHOPS", "STPI"} or "STPI" in s or "SHOPS & ESTABLISHMENT" in s:
         return "STPI_SHOPS"
+    if s == "DPIIT" or "DPIIT" in s:
+        return "DPIIT"
     if s == "DRUG_LICENSE" or "DRUG" in s or "CLINICAL" in s:
         return "DRUG_LICENSE"
     if s == "RBI_NBFC" or "NBFC" in s or "RBI" in s:
@@ -273,7 +414,7 @@ def _normalize_slot(slot: str) -> str:
         return "LEGAL_METROLOGY_IEC"
     if s == "TRADE_LICENSE" or "TRADE LICENSE" in s:
         return "TRADE_LICENSE"
-    if s == "KYC" or "DIR-3" in s or "DIRECTOR" in s:
+    if s in {"KYC", "DIRECTOR_KYC"} or "DIR-3" in s or "DIRECTOR" in s:
         return "KYC"
     if s == "PASSPORT" or "PASSPORT" in s:
         return "PASSPORT"
@@ -337,12 +478,69 @@ def _detect_magic_format(file_bytes: bytes, filename: str) -> Tuple[str, Optiona
     return actual, None
 
 
+def _preprocess_image_for_ocr(img_bytes: bytes) -> bytes:
+    """Normalize image to white-composited RGB and lightly upscale if width < 1000px."""
+    if Image is None:
+        return img_bytes
+    try:
+        with Image.open(io.BytesIO(img_bytes)) as im:
+            im.load()
+            if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+                rgba = im.convert("RGBA")
+                bg = Image.new("RGB", rgba.size, (255, 255, 255))
+                bg.paste(rgba, mask=rgba.split()[3])
+                rgb = bg
+            else:
+                rgb = im.convert("RGB")
+
+            w, h = rgb.size
+            if 0 < w < 1000:
+                scale = min(2.0, 1200.0 / float(w))
+                new_size = (max(w, int(round(w * scale))), max(h, int(round(h * scale))))
+                resampler = getattr(Image, "Resampling", Image).LANCZOS
+                rgb = rgb.resize(new_size, resampler)
+
+            out = io.BytesIO()
+            rgb.save(out, format="PNG")
+            return out.getvalue()
+    except Exception:
+        return img_bytes
+
+
+def _clean_searchable_text(text: str) -> str:
+    """Collapse newlines/extra spaces and normalize period-space abbreviations into clean uppercase text."""
+    collapsed = re.sub(r"\s+", " ", (text or "")).strip().upper()
+    collapsed = collapsed.replace("GOVT.", "GOVT")
+    return re.sub(r"\s+", " ", collapsed).strip()
+
+
+def _extract_cin_candidates(text: str) -> List[str]:
+    """Extract normalized 21-char CINs handling occasional OCR whitespace between segments."""
+    upper = (text or "").upper()
+    hits = list(CIN_REGEX.findall(upper))
+    for m in FLEXIBLE_CIN_REGEX.findall(upper):
+        compact = re.sub(r"\s+", "", m)
+        if CIN_REGEX.fullmatch(compact) and compact not in hits:
+            hits.append(compact)
+    return hits
+
+
+def _count_slot_headers(slot_code: str, searchable_upper: str) -> Tuple[int, int, List[str]]:
+    req = SLOT_HEADER_REQUIREMENTS.get(slot_code)
+    if not req:
+        return 0, 0, []
+    threshold, keywords = req
+    matched = [kw for kw in keywords if kw in searchable_upper]
+    return len(matched), threshold, matched
+
+
 def _run_ocr_on_image_bytes(img_bytes: bytes) -> str:
     engine, style = _get_ocr_engine()
     if engine is None:
         return ""
+    prepared_bytes = _preprocess_image_for_ocr(img_bytes)
     try:
-        res = engine(img_bytes)
+        res = engine(prepared_bytes)
         if style == "v3":
             txts = getattr(res, "txts", None)
             if txts:
@@ -452,22 +650,29 @@ def _analyze_image_ela_and_metadata(img_bytes: bytes) -> Tuple[str, str]:
                     max_block_var = max(block_vars)
                     p75_var = float(np.percentile(block_vars, 75))
 
-                    # Localized spliced text/box over an existing scan creates an isolated ELA spike
-                    # far above the surrounding 75th percentile block variance and global mean.
+                    # Digital e-certificates (PNG/PDF exports) often have clean white margins
+                    # (med_block_mean ~ 0) and localized sharp text/seals (~2-8 diff).
+                    # Only flag severe localized splice anomalies indicating pasted patches
+                    # over a compressed scan rather than normal clean digital exports.
                     is_localized_spike = (
-                        max_block_mean > 4.5
-                        and max_block_mean > max(med_block_mean * 6.0, global_mean * 3.5)
-                        and max_block_var > max(p75_var * 8.0, 15.0)
+                        max_block_mean > 14.0
+                        and max_block_mean > max(med_block_mean * 8.0, global_mean * 4.5, 14.0)
+                        and max_block_var > max(p75_var * 12.0, 120.0)
                     )
                     if is_localized_spike:
                         return (
                             "FAIL",
-                            f"ELA_PIXEL_TAMPERING_DETECTED: Localized ELA variance spike (peak mean {max_block_mean:.1f} vs median {med_block_mean:.1f}).",
+                            f"ELA_PIXEL_TAMPERING_DETECTED: Severe localized ELA variance spike (peak mean {max_block_mean:.1f} vs median {med_block_mean:.1f}).",
                         )
+
+                    return (
+                        "PASS",
+                        f"Image resolution {width}x{height} verified; ELA score normal (mean={global_mean:.2f}, peak={max_block_mean:.2f}) — no Photoshop/Canva/Figma EXIF/tEXt markers.",
+                    )
 
             return (
                 "PASS",
-                f"Image resolution {width}x{height} verified; ELA pixel variance normal — no Photoshop/Canva EXIF/tEXt markers.",
+                f"Image resolution {width}x{height} verified; no Photoshop/Canva/Figma EXIF/tEXt markers.",
             )
     except Exception as exc:
         return "FAIL", f"Corrupt or unreadable image stream: {exc}"
@@ -530,25 +735,27 @@ def _analyze_pdf_forensics(file_bytes: bytes, reader: Any) -> Tuple[str, str]:
 
 
 def _classify_document(text: str) -> Tuple[str, int, Dict[str, int]]:
-    lower = text.lower()
+    searchable = _clean_searchable_text(text)
+    lower = searchable.lower()
     scores: Dict[str, int] = {}
 
     rules: Dict[str, List[Tuple[str, int]]] = {
         "INCORPORATION": [
             ("certificate of incorporation", 10),
             ("registrar of companies", 7),
+            ("central registration centre", 7),
             ("form inc-11", 8),
             ("ministry of corporate affairs", 5),
+            ("companies act", 4),
             ("date of incorporation", 5),
         ],
         "MOA_AOA": [
             ("memorandum of association", 10),
             ("articles of association", 10),
-            ("companies act, 2013", 5),
-            ("companies act 2013", 5),
+            ("companies act", 4),
             ("main objects", 6),
             ("authorized share capital", 6),
-            ("subscribers", 4),
+            ("liability of members", 6),
             ("e-moa", 7),
             ("e-aoa", 7),
             ("inc-33", 6),
@@ -557,27 +764,36 @@ def _classify_document(text: str) -> Tuple[str, int, Dict[str, int]]:
         "PAN": [
             ("permanent account number", 12),
             ("income tax department", 9),
+            ("govt of india", 6),
+            ("government of india", 6),
             ("e-pan", 8),
             ("pan card", 7),
         ],
         "GST": [
             ("form gst reg-06", 14),
             ("gst reg-06", 12),
+            ("reg-06", 10),
             ("goods and services tax", 11),
+            ("registration certificate", 6),
             ("gstin", 8),
+            ("gstn", 7),
+            ("legal name", 5),
+            ("trade name", 5),
             ("principal place of business", 7),
             ("date of liability", 6),
-            ("constitution of business", 5),
+            ("constitution of business", 6),
         ],
         "BOARD_RESOLUTION": [
             ("board resolution", 12),
-            ("share certificate", 11),
+            ("share certificate", 12),
             ("certified true copy", 7),
+            ("equity shares", 7),
             ("distinctive numbers", 7),
-            ("folio", 6),
+            ("folio no", 7),
+            ("folio number", 7),
             ("authorized signatory", 5),
             ("quorum", 6),
-            ("form sh-1", 8),
+            ("sh-1", 9),
         ],
         "INC_3": [
             ("form inc-3", 14),
@@ -602,9 +818,13 @@ def _classify_document(text: str) -> Tuple[str, int, Dict[str, int]]:
         ],
         "FSSAI": [
             ("food safety and standards authority of india", 14),
+            ("standards authority of india", 10),
+            ("food safety", 8),
             ("fssai", 11),
             ("form c", 7),
-            ("fbo", 6),
+            ("state license", 7),
+            ("central license", 7),
+            ("designated officer", 7),
             ("kind of business", 7),
             ("valid upto", 4),
         ],
@@ -614,6 +834,11 @@ def _classify_document(text: str) -> Tuple[str, int, Dict[str, int]]:
             ("shops and establishments", 12),
             ("shops & establishment", 12),
             ("department of labour", 8),
+        ],
+        "DPIIT": [
+            ("dpiit", 14),
+            ("startup india", 12),
+            ("department for promotion of industry", 10),
         ],
         "DRUG_LICENSE": [
             ("drug license", 12),
@@ -659,15 +884,15 @@ def _classify_document(text: str) -> Tuple[str, int, Dict[str, int]]:
             scores[slot] = score
 
     # Strong pattern boosts (avoid false positives when GST/FSSAI docs cite CIN/PAN as secondary info)
-    if GSTIN_REGEX.search(text.upper()):
+    if GSTIN_REGEX.search(searchable):
         scores["GST"] = scores.get("GST", 0) + 10
-    if FSSAI_REGEX.search(text):
+    if FSSAI_REGEX.search(searchable):
         scores["FSSAI"] = scores.get("FSSAI", 0) + 8
-    if STPI_REG_REGEX.search(text.upper()):
+    if STPI_REG_REGEX.search(searchable):
         scores["STPI_SHOPS"] = scores.get("STPI_SHOPS", 0) + 6
-    if PAN_REGEX.search(text.upper()) and not GSTIN_REGEX.search(text.upper()):
+    if PAN_REGEX.search(searchable) and not GSTIN_REGEX.search(searchable):
         scores["PAN"] = scores.get("PAN", 0) + 5
-    if CIN_REGEX.search(text.upper()) and "certificate of incorporation" in lower:
+    if _extract_cin_candidates(searchable) and "certificate of incorporation" in lower:
         scores["INCORPORATION"] = scores.get("INCORPORATION", 0) + 6
 
     if not scores:
@@ -954,13 +1179,16 @@ def analyze_document(
         failure_reasons.append("Unable to inspect file metadata.")
 
     # ------------------------------------------------------------------
-    # Stage C: Document Classification & Slot-Mismatch Guard
+    # Stage C: Document Classification, Header Threshold & Mismatch Guard
     # ------------------------------------------------------------------
-    detected_slot, detected_score, _ = _classify_document(extracted_text)
+    searchable_upper = _clean_searchable_text(extracted_text)
+    detected_slot, detected_score, _ = _classify_document(searchable_upper)
     detected_label = SLOT_LABELS.get(detected_slot, "Unrecognized Document")
+    header_hits, min_headers, matched_headers = _count_slot_headers(slot_code, searchable_upper)
+    junk_hits = [jk for jk in JUNK_NEGATIVE_KEYWORDS if jk in searchable_upper]
 
-    if len(extracted_text.strip()) < 20:
-        msg = "Insufficient readable text (< 20 chars) extracted from credential."
+    if len(searchable_upper) < 20:
+        msg = "AUTO_REJECTED: Unreadable or non-document image (< 20 chars extracted)."
         forensic_checks.append(
             {
                 "id": "slot_match",
@@ -981,8 +1209,26 @@ def analyze_document(
                 "detail": f"Supporting document classified as '{detected_label}'.",
             }
         )
-    elif detected_slot == "UNKNOWN":
-        msg = f"Unrecognized document contents; missing statutory keywords for {expected_label}."
+    elif junk_hits and (min_headers == 0 or header_hits < min_headers):
+        msg = (
+            f"Document type mismatch: Uploaded file does not match required {expected_label} format "
+            f"(missing statutory headers/IDs; detected non-compliance term '{junk_hits[0]}')."
+        )
+        forensic_checks.append(
+            {
+                "id": "slot_match",
+                "category": "CLASSIFICATION",
+                "label": "Document Type & Slot Match",
+                "status": "FAIL",
+                "detail": msg,
+            }
+        )
+        failure_reasons.append(msg)
+    elif detected_slot == "UNKNOWN" or (min_headers > 0 and header_hits < min_headers and not (slot_code == "KYC" and detected_slot == "PAN")):
+        msg = (
+            f"Document type mismatch: Uploaded file does not match required {expected_label} format "
+            f"(missing statutory headers/IDs — matched {header_hits}/{max(1, min_headers)})."
+        )
         forensic_checks.append(
             {
                 "id": "slot_match",
@@ -996,7 +1242,7 @@ def analyze_document(
     elif detected_slot != slot_code:
         # For KYC, allow Personal PAN/Passport if director context is evident
         kyc_pan_ok = slot_code == "KYC" and detected_slot == "PAN" and (
-            "director" in extracted_text.lower() or "din" in extracted_text.lower()
+            "DIRECTOR" in searchable_upper or "DIN" in searchable_upper
         )
         if kyc_pan_ok:
             forensic_checks.append(
@@ -1009,7 +1255,10 @@ def analyze_document(
                 }
             )
         else:
-            msg = f"SLOT_MISMATCH: Detected '{detected_label}' (score={detected_score}), which contradicts target slot '{expected_label}'."
+            msg = (
+                f"Document type mismatch: Uploaded file does not match required {expected_label} format "
+                f"(detected '{detected_label}' instead of '{expected_label}'; score={detected_score})."
+            )
             forensic_checks.append(
                 {
                     "id": "slot_match",
@@ -1027,21 +1276,26 @@ def analyze_document(
                 "category": "CLASSIFICATION",
                 "label": "Document Type & Slot Match",
                 "status": "PASS",
-                "detail": f"Document classified as {expected_label} matching target slot.",
+                "detail": (
+                    f"Matched {header_hits}/{max(1, min_headers)} statutory headers "
+                    f"({', '.join(matched_headers[:3])}) for {expected_label}."
+                    if matched_headers
+                    else f"Document classified as {expected_label} matching target slot."
+                ),
             }
         )
 
     # ------------------------------------------------------------------
     # Stage D: Mathematical Statutory ID & Checksum Verification
     # ------------------------------------------------------------------
-    upper_text = extracted_text.upper()
-    cin_matches = CIN_REGEX.findall(upper_text)
+    upper_text = searchable_upper
+    cin_matches = _extract_cin_candidates(upper_text)
     pan_matches = PAN_REGEX.findall(upper_text)
     gstin_matches = GSTIN_REGEX.findall(upper_text)
-    fssai_matches = FSSAI_REGEX.findall(extracted_text)
-    din_matches = DIN_REGEX.findall(extracted_text)
+    fssai_matches = FSSAI_REGEX.findall(upper_text)
+    din_matches = DIN_REGEX.findall(upper_text)
     stpi_matches = STPI_REG_REGEX.findall(upper_text)
-    aadhaar_matches = AADHAAR_REGEX.findall(extracted_text)
+    aadhaar_matches = AADHAAR_REGEX.findall(upper_text)
 
     if cin_matches:
         extracted_fields["cin"] = cin_matches[0]
@@ -1065,13 +1319,18 @@ def analyze_document(
         id_details.append(reason)
         failure_reasons.append(reason)
 
-    # Validate CIN wherever present or required
+    # Validate CIN wherever required (INCORPORATION/INC_3/INC_20A) or present on MOA_AOA/BOARD_RESOLUTION
     if slot_code in {"INCORPORATION", "MOA_AOA", "BOARD_RESOLUTION", "INC_3", "INC_20A"}:
         if not cin_matches:
             if slot_code == "INCORPORATION" and LLPIN_REGEX.search(upper_text):
                 llpin = LLPIN_REGEX.search(upper_text).group(1)  # type: ignore[union-attr]
                 extracted_fields["documentNumber"] = llpin
                 id_details.append(f"7-character MCA LLPIN '{llpin}' verified.")
+            elif slot_code in {"MOA_AOA", "BOARD_RESOLUTION"}:
+                ref_m = re.search(r"\b(?:FOLIO\s*(?:NO\.?|NUMBER)?\s*[:#-]?\s*([A-Z0-9/-]{2,20})|SH-?1)\b", upper_text)
+                if ref_m and ref_m.group(1):
+                    extracted_fields["documentNumber"] = ref_m.group(1)
+                id_details.append(f"Statutory {expected_label} headers validated.")
             else:
                 _fail_id(f"Missing valid 21-character Indian CIN for {expected_label}.")
         else:
@@ -1272,13 +1531,25 @@ def analyze_document(
             best_sim = sim
             best_name = cand
 
-    # Fallback: direct normalized substring check if no labeled company line was detected
-    if not best_name:
-        norm_comp = _normalize_company_name(company_name)
-        norm_text = _normalize_company_name(extracted_text)
-        if norm_comp and norm_comp in norm_text:
+    # Resilient normalized token-overlap check across collapsed OCR lines
+    # (handles multi-line names like "DECCAN HARVEST FOODS\nPRIVATE LIMITED")
+    core_company = _normalize_company_name(company_name)
+    core_tokens = [t for t in core_company.split() if len(t) >= 2]
+    searchable_norm = _normalize_company_name(searchable_upper)
+    searchable_tokens = set(searchable_norm.split())
+    token_overlap = (
+        sum(1 for t in core_tokens if t in searchable_tokens) / len(core_tokens)
+        if core_tokens
+        else 0.0
+    )
+
+    if token_overlap > best_sim:
+        best_sim = token_overlap
+        if not best_name:
             best_name = company_name
-            best_sim = 1.0
+    elif not best_name and core_company and core_company in searchable_norm:
+        best_name = company_name
+        best_sim = 1.0
 
     if best_name:
         extracted_fields["companyName"] = best_name
@@ -1299,11 +1570,11 @@ def analyze_document(
                 f"PAN_GSTIN_MISMATCH: Uploaded PAN '{pan_matches[0]}' differs from embedded PAN '{gst_emb_pan}' in existing GSTIN."
             )
 
-    # Company Name fuzzy threshold >= 0.72 (bypassed for personal Director KYC IDs if DIN/Director matches)
+    # Company Name token overlap >= 0.70 (bypassed for personal Director KYC IDs if DIN/Director matches)
     if slot_code != "KYC":
-        if best_sim < 0.72:
+        if best_sim < 0.70:
             identity_issues.append(
-                f"Company name mismatch: extracted '{best_name or 'NONE'}' vs registered '{company_name}' (similarity {best_sim:.2f} < 0.72)."
+                f"Company name mismatch: extracted '{best_name or 'NONE'}' vs registered '{company_name}' (overlap {best_sim:.2f} < 0.70)."
             )
 
     if identity_issues:
