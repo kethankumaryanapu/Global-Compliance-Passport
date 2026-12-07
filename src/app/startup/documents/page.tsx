@@ -11,6 +11,7 @@ import { StatusBadge } from '@/components/ui/PortalPrimitives';
 import type { RequiredDocumentSpec } from '@/lib/cinParser';
 import type { CompanyVerificationProgress } from '@/lib/passportStatus';
 import { generateImagePreviewDataUrl } from '@/lib/clientImagePreview';
+import { extractBrowserDocumentText } from '@/lib/clientOcr';
 import {
   FileText,
   Calendar,
@@ -114,11 +115,15 @@ export default function StartupDocuments() {
       const deleteRes = await fetch(`/api/documents/${replacingDocId}`, { method: 'DELETE' });
       if (!deleteRes.ok) throw new Error('Failed to clear previous document.');
 
+      const ocrText = await extractBrowserDocumentText(file);
       const preview = await generateImagePreviewDataUrl(file);
       const formData = new FormData();
       formData.append('file', file);
       formData.append('type', replacingType);
       formData.append('name', file.name);
+      if (ocrText.trim()) {
+        formData.append('ocrText', ocrText);
+      }
       if (preview) {
         formData.append('previewDataUrl', preview.previewDataUrl);
         formData.append('previewMimeType', preview.previewMimeType);
@@ -132,12 +137,22 @@ export default function StartupDocuments() {
       } catch {
         data = { error: 'Server returned an incomplete response. Refreshing status...' };
       }
-      if (!uploadRes.ok) throw new Error(data.error || data.message || 'Re-upload failed');
 
-      if (data.status === 'PENDING_ADMIN_REVIEW' || data.status === 'AUTHENTIC') {
-        toast.success('Step 1 Passed: Machine Authentic — Ready for Admin Verification');
+      const isRejected =
+        uploadRes.status === 422 ||
+        data.verdict === 'REJECTED' ||
+        data.status === 'AUTO_REJECTED';
+
+      if (uploadRes.ok && (data.verdict === 'ACCEPTED' || data.ok)) {
+        toast.success('Step 1 Passed — Replacement document added successfully');
+      } else if (isRejected) {
+        const rejectMsg =
+          data.message ||
+          (data.reasons || data.step1Report?.reasons || []).join(' ') ||
+          'Document failed Step 1 verification checks.';
+        toast.error(`Auto-Rejected: ${rejectMsg}`);
       } else {
-        toast.error(`Auto-Rejected: ${(data.step1Report?.reasons || []).join(' ')}`);
+        throw new Error(data.error || data.message || 'Re-upload failed');
       }
       setSelectedDoc(null);
     } catch (error: any) {
