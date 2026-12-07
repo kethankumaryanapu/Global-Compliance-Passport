@@ -13,18 +13,12 @@ import {
   Clock,
   Cpu,
   RefreshCw,
-  Code2,
   Zap,
-  AlertTriangle,
   X,
   KeyRound,
-  ChevronDown,
-  ChevronUp,
   Check,
-  CheckCircle2,
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { verifyW3CCredential, VerifyCredentialResponse } from '@/lib/gcpBackend';
 import VerifiedPassportBadge from '@/components/VerifiedPassportBadge';
 import { GlassSelect, StatutoryIdPill } from '@/components/ui/PortalPrimitives';
 
@@ -92,14 +86,7 @@ export default function PassportQR({ passport: initialPassport }: PassportQRProp
   const [mintingToken, setMintingToken] = useState(false);
   const [tokenCopied, setTokenCopied] = useState(false);
 
-  const [refreshing, setRefreshing] = useState(false);
-  const [showJsonLd, setShowJsonLd] = useState(true);
-  const [jsonCopied, setJsonCopied] = useState(false);
   const [copied, setCopied] = useState(false);
-
-  const [verifyingCrypto, setVerifyingCrypto] = useState(false);
-  const [verifyTestResult, setVerifyTestResult] = useState<VerifyCredentialResponse | null>(null);
-  const [wasTamperSimulation, setWasTamperSimulation] = useState(false);
 
   useEffect(() => {
     setPassport(initialPassport);
@@ -121,14 +108,6 @@ export default function PassportQR({ passport: initialPassport }: PassportQRProp
     setTimeout(() => setCopied(false), 2000);
   };
 
-  const handleCopyJsonLd = () => {
-    if (!passport.w3cVc) return;
-    navigator.clipboard.writeText(JSON.stringify(passport.w3cVc, null, 2));
-    setJsonCopied(true);
-    toast.success('W3C Verifiable Credential JSON-LD copied!');
-    setTimeout(() => setJsonCopied(false), 2000);
-  };
-
   const handleCopyToken = () => {
     if (!mintedToken) return;
     navigator.clipboard.writeText(mintedToken);
@@ -141,76 +120,6 @@ export default function PassportQR({ passport: initialPassport }: PassportQRProp
     setDisclosedFields((prev) =>
       prev.includes(fieldKey) ? prev.filter((k) => k !== fieldKey) : [...prev, fieldKey]
     );
-  };
-
-  const handleSwitchAlgorithm = async (targetAlg: 'RSA-PSS' | 'HMAC-SHA256') => {
-    try {
-      setRefreshing(true);
-      setVerifyTestResult(null);
-      const res = await fetch('/api/passport', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ algorithm: targetAlg }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Failed to issue W3C VC');
-      }
-      if (data.passport) {
-        setPassport(data.passport);
-      }
-      toast.success(
-        `Issued W3C VC with ${targetAlg === 'RSA-PSS' ? 'RSA-PSS-2048' : 'HMAC-SHA256'} (${
-          data.passport?.verificationLatencyMs?.toFixed(2) ?? '—'
-        } ms)`
-      );
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to switch signing algorithm');
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
-  const handleRunVerification = async (tamper: boolean) => {
-    if (!passport.w3cVc) {
-      toast.error('Issue or sync a W3C Verifiable Credential first (ensure FastAPI is running on :8000).');
-      return;
-    }
-
-    try {
-      setVerifyingCrypto(true);
-      setWasTamperSimulation(tamper);
-
-      const candidateDoc = JSON.parse(JSON.stringify(passport.w3cVc));
-      if (tamper) {
-        candidateDoc.credentialSubject = {
-          ...(candidateDoc.credentialSubject || {}),
-          passportStatus: 'TAMPERED_FORGED_VERIFIED',
-          registrationNumber: 'U00000FAKE000000',
-        };
-      }
-
-      const res = await verifyW3CCredential({
-        vc_id: passport.vcId || undefined,
-        vc_document: candidateDoc,
-        verifier_id: tamper
-          ? 'did:gcp:verifier:tamper-simulator'
-          : 'did:gcp:verifier:authenticity-check',
-      });
-
-      setVerifyTestResult(res);
-      if (res.tamper_detected || res.status === 'TAMPERED') {
-        toast.error(`TAMPER DETECTED in ${res.latency_ms.toFixed(2)} ms — payload hash/signature rejected!`);
-      } else if (res.valid) {
-        toast.success(`W3C VC verified VALID in ${res.latency_ms.toFixed(2)} ms!`);
-      } else {
-        toast.warning(`Credential status: ${res.status}`);
-      }
-    } catch (error: any) {
-      toast.error(error.message || 'Cryptographic verification request failed');
-    } finally {
-      setVerifyingCrypto(false);
-    }
   };
 
   const handleShareSubmit = async (e: React.FormEvent) => {
@@ -466,155 +375,12 @@ export default function PassportQR({ passport: initialPassport }: PassportQRProp
         </button>
 
         <button
-          onClick={() => handleRunVerification(true)}
-          disabled={verifyingCrypto}
-          className="inline-flex items-center justify-center px-4 h-11 text-base font-semibold border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 rounded-2xl transition-all disabled:opacity-50"
-        >
-          <ShieldAlert className="mr-2 h-4 w-4" />
-          Simulate Tamper Test
-        </button>
-
-        <button
-          onClick={() => handleRunVerification(false)}
-          disabled={verifyingCrypto}
-          className="inline-flex items-center justify-center px-4 h-11 text-base font-semibold border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 rounded-2xl transition-all disabled:opacity-50"
-        >
-          <ShieldCheck className="mr-2 h-4 w-4" />
-          Verify Authentic VC
-        </button>
-
-        <button
           onClick={triggerDownload}
           className="inline-flex items-center justify-center px-4 h-11 text-base font-semibold border border-border bg-card/30 hover:bg-card/75 rounded-2xl transition-all text-foreground"
         >
           <Download className="mr-2 h-4 w-4" />
           Export PDF
         </button>
-      </div>
-
-      {/* Cryptographic Controls & Tamper Test Feedback */}
-      <div className="glass-card rounded-3xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/40">
-          <div>
-            <h3 className="text-base font-bold text-foreground flex items-center gap-2">
-              <Code2 className="h-4 w-4 text-primary" />
-              <span>Cryptography Engine &amp; Live W3C VC JSON-LD</span>
-            </h3>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              Toggle between RSA-PSS-2048 and HMAC-SHA256 fallback or run live tamper-detection tests.
-            </p>
-          </div>
-
-          <div className="inline-flex items-center p-1 rounded-xl bg-zinc-950/50 border border-border/60 shrink-0">
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => handleSwitchAlgorithm('RSA-PSS')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-1.5 ${
-                activeAlgorithm === 'RSA-PSS'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {refreshing && activeAlgorithm !== 'RSA-PSS' && (
-                <RefreshCw className="h-3 w-3 animate-spin" />
-              )}
-              <span>RSA-PSS-2048</span>
-            </button>
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={() => handleSwitchAlgorithm('HMAC-SHA256')}
-              className={`px-3 py-1.5 rounded-lg text-sm font-bold transition-all flex items-center gap-1.5 ${
-                activeAlgorithm === 'HMAC-SHA256'
-                  ? 'bg-primary text-primary-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {refreshing && activeAlgorithm !== 'HMAC-SHA256' && (
-                <RefreshCw className="h-3 w-3 animate-spin" />
-              )}
-              <span>HMAC-SHA256 Fallback</span>
-            </button>
-          </div>
-        </div>
-
-        {verifyTestResult && (
-          <div
-            className={`rounded-2xl p-4 border animate-in fade-in duration-200 ${
-              verifyTestResult.tamper_detected || verifyTestResult.status === 'TAMPERED'
-                ? 'bg-rose-500/10 border-rose-500/40 text-rose-200'
-                : verifyTestResult.valid
-                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-200'
-                : 'bg-amber-500/10 border-amber-500/40 text-amber-200'
-            }`}
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 font-bold text-sm">
-                {verifyTestResult.tamper_detected || verifyTestResult.status === 'TAMPERED' ? (
-                  <>
-                    <AlertTriangle className="h-4 w-4 text-rose-400" />
-                    <span className="text-rose-400 uppercase tracking-wider">
-                      TAMPERED — 100% Tamper Detection Triggered
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldCheck className="h-4 w-4 text-emerald-400" />
-                    <span className="text-emerald-400 uppercase tracking-wider">
-                      {verifyTestResult.status} — Signature &amp; Payload Hash Verified
-                    </span>
-                  </>
-                )}
-              </div>
-              <span className="text-[13px] font-mono px-2.5 py-0.5 rounded-full bg-black/30 border border-white/10">
-                Latency: {verifyTestResult.latency_ms.toFixed(4)} ms ({verifyTestResult.algorithm_used})
-              </span>
-            </div>
-            <p className="text-sm mt-2 opacity-90">
-              {wasTamperSimulation
-                ? 'Simulated in-memory mutation of credentialSubject.passportStatus & registrationNumber: '
-                : ''}
-              {verifyTestResult.reason}
-            </p>
-            {verifyTestResult.computed_hash && (
-              <p className="text-xs font-mono mt-1.5 opacity-75 break-all">
-                Computed SHA-256: {verifyTestResult.computed_hash}
-              </p>
-            )}
-          </div>
-        )}
-
-        <div className="space-y-2">
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => setShowJsonLd(!showJsonLd)}
-              className="text-sm font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5"
-            >
-              {showJsonLd ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-              <span>W3C Verifiable Credential JSON-LD Payload</span>
-            </button>
-            {passport.w3cVc && (
-              <button
-                type="button"
-                onClick={handleCopyJsonLd}
-                className="text-[13px] font-semibold text-primary hover:underline flex items-center gap-1"
-              >
-                {jsonCopied ? <Check className="h-3 w-3" /> : <Clipboard className="h-3 w-3" />}
-                <span>{jsonCopied ? 'Copied' : 'Copy JSON-LD'}</span>
-              </button>
-            )}
-          </div>
-
-          {showJsonLd && (
-            <pre className="rounded-2xl bg-zinc-950/80 border border-border/50 p-4 text-[13px] font-mono text-indigo-200 overflow-x-auto max-h-80 leading-relaxed">
-              {passport.w3cVc
-                ? JSON.stringify(passport.w3cVc, null, 2)
-                : '// W3C Verifiable Credential pending backend sync. Start FastAPI on :8000 and click RSA-PSS-2048.'}
-            </pre>
-          )}
-        </div>
       </div>
 
       {/* Selective Disclosure T_share Token Generator Modal */}
