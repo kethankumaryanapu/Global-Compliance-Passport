@@ -19,7 +19,16 @@ export async function GET() {
     const verifiedCompanies = passportsIssued;
     const totalInstitutions = await db.institution.count();
 
-    const documents = await db.document.findMany();
+    const documents = await db.document.findMany({
+      select: {
+        id: true,
+        status: true,
+        companyId: true,
+        createdAt: true,
+        expiryDate: true,
+        type: true,
+      },
+    });
     const pendingDocsList = documents.filter(
       (d) => d.status === 'PENDING_ADMIN_REVIEW' || d.status === 'UPLOADED' || d.status === 'PROCESSING'
     );

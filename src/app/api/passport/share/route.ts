@@ -3,7 +3,10 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { createShareToken } from '@/lib/gcpBackend';
-import { syncCompanyW3CPassport } from '@/lib/gcpPassportSync';
+import {
+  syncCompanyW3CPassport,
+  withFastApiStartupRetry,
+} from '@/lib/gcpPassportSync';
 
 const DEFAULT_DISCLOSED_FIELDS = [
   'companyName',
@@ -27,8 +30,9 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { recipientEmail, accessDays, accessMinutes, disclosedFields, algorithm } = body;
+    const normalizedRecipientEmail = String(recipientEmail || '').trim().toLowerCase();
 
-    if (!recipientEmail || (!accessDays && !accessMinutes)) {
+    if (!normalizedRecipientEmail || (!accessDays && !accessMinutes)) {
       return NextResponse.json(
         { message: 'Recipient email and access expiry duration are required.' },
         { status: 400 }
@@ -52,7 +56,7 @@ export async function POST(request: Request) {
     // Check if recipient institution user exists
     let instUser = await db.user.findFirst({
       where: {
-        email: recipientEmail,
+        email: { equals: normalizedRecipientEmail, mode: 'insensitive' },
         role: 'INSTITUTION',
       },
       include: {
@@ -62,12 +66,12 @@ export async function POST(request: Request) {
 
     // For frictionless testing, auto-create a mock institution if it doesn't exist
     if (!instUser) {
-      const parts = recipientEmail.split('@')[0];
+      const parts = normalizedRecipientEmail.split('@')[0];
       const instName = parts.charAt(0).toUpperCase() + parts.slice(1) + ' Bank';
 
       const newUser = await db.user.create({
         data: {
-          email: recipientEmail,
+          email: normalizedRecipientEmail,
           name: instName,
           passwordHash: '$2a$10$xyzMockPasswordHashForSeedingFrictionlessSharing12345',
           role: 'INSTITUTION',
@@ -95,18 +99,23 @@ export async function POST(request: Request) {
     let mintedTokenString: string | null = null;
 
     if (synced.backendSynced && synced.gcpStartupId && synced.passport.vcId) {
-      const shareTokenResp = await createShareToken({
-        startup_id: synced.gcpStartupId,
-        vc_id: synced.passport.vcId,
-        auditor_name: instUser!.name,
-        auditor_org: recipientEmail,
-        disclosed_fields: selectedDisclosedFields,
-        ttl_minutes: parsedMinutes,
-        algorithm:
-          algorithm === 'HMAC-SHA256' || algorithm === 'RSA-PSS'
-            ? algorithm
-            : 'RSA-PSS',
-      });
+      const shareTokenResp = await withFastApiStartupRetry(
+        payload.companyId,
+        (resolvedStartupId) =>
+          createShareToken({
+            startup_id: resolvedStartupId,
+            vc_id: synced.passport.vcId,
+            auditor_name: instUser!.name,
+            auditor_org: normalizedRecipientEmail,
+            disclosed_fields: selectedDisclosedFields,
+            ttl_minutes: parsedMinutes,
+            algorithm:
+              algorithm === 'HMAC-SHA256' || algorithm === 'RSA-PSS'
+                ? algorithm
+                : 'RSA-PSS',
+          }),
+        synced.gcpStartupId
+      );
       mintedTokenId = shareTokenResp.token_id;
       mintedTokenString = shareTokenResp.token_string;
     }

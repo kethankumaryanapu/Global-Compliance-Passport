@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
+import { DOCUMENT_SAFE_SELECT } from '@/lib/documentStorage';
 
 export async function GET() {
   try {
@@ -15,7 +16,7 @@ export async function GET() {
     const companies = await db.company.findMany({
       include: {
         user: { select: { email: true, name: true } },
-        documents: true,
+        documents: { select: DOCUMENT_SAFE_SELECT },
         passport: true,
       },
       orderBy: { createdAt: 'desc' },

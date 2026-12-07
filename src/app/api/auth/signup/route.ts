@@ -71,8 +71,10 @@ export async function POST(request: Request) {
       );
     }
 
-    // Verify unique user email
-    const existingUser = await db.user.findUnique({ where: { email: normalizedEmail } });
+    // Verify unique user email (case-insensitive for PostgreSQL consistency)
+    const existingUser = await db.user.findFirst({
+      where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+    });
     if (existingUser) {
       return NextResponse.json({ message: 'Email address already in use' }, { status: 409 });
     }

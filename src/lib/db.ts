@@ -15,7 +15,15 @@ if (process.env.NODE_ENV !== 'production') {
   globalForPrisma.prisma = db;
 }
 
+/**
+ * No-op under PostgreSQL; strictly guarded so SQLite PRAGMA statements
+ * are never executed against PostgreSQL databases.
+ */
 export function ensureSqlitePragmas(): Promise<void> {
+  if (!process.env.DATABASE_URL?.startsWith('file:')) {
+    return Promise.resolve();
+  }
+
   if (!globalForPrisma.sqlitePragmasPromise) {
     globalForPrisma.sqlitePragmasPromise = (async () => {
       try {
@@ -31,5 +39,3 @@ export function ensureSqlitePragmas(): Promise<void> {
   }
   return globalForPrisma.sqlitePragmasPromise;
 }
-
-void ensureSqlitePragmas();

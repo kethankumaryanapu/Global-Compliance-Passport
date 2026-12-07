@@ -1,10 +1,11 @@
 datasource db {
-  provider = "sqlite"
+  provider = "postgresql"
   url      = env("DATABASE_URL")
 }
 
 generator client {
-  provider = "prisma-client-js"
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x", "rhel-openssl-3.0.x"]
 }
 
 model User {
@@ -28,8 +29,8 @@ model Company {
   name            String
   regNumber       String             @unique
   gcpStartupId    String?
-  logo            String?
-  address         String?
+  logo            String?            @db.Text
+  address         String?            @db.Text
   industry        String?
   country         String?
   userId          String             @unique
@@ -48,14 +49,15 @@ model Document {
   id             String         @id @default(uuid())
   name           String
   type           String         // "GST", "PAN", "INCORPORATION", "FSSAI", "TAX_CERTIFICATE", "BUSINESS_LICENSE", "FINANCIALS", "KYC", "BANK_PROOF", "PASSPORT", "OTHER"
-  url            String
-  filePath       String?        // Relative storage path, e.g. storage/uploads/<companyId>/<docId>_file.png
+  url            String         @db.Text
+  filePath       String?        @db.Text // Relative storage path, e.g. storage/uploads/<companyId>/<docId>_file.png
+  fileData       String?        @db.Text // Base64 fallback payload persisted in PostgreSQL (up to 5 MB)
   mimeType       String?        // Canonical MIME type, e.g. image/png, image/jpeg, application/pdf
   status         String         // "UPLOADED", "PROCESSING", "VERIFIED", "REJECTED", "EXPIRED"
   version        Int            @default(1)
-  ocrData        String         // JSON String of extracted fields
+  ocrData        String         @db.Text // JSON String of extracted fields
   expiryDate     DateTime?
-  comments       String?
+  comments       String?        @db.Text
   companyId      String
   company        Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
   createdAt      DateTime       @default(now())
@@ -70,10 +72,10 @@ model AIExtraction {
   documentId        String   @unique
   document          Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
   documentType      String
-  summary           String
+  summary           String   @db.Text
   confidence        Int
-  extractedFields   String   // JSON string storing parsed fields
-  missingFields     String   // JSON string storing missing required fields array
+  extractedFields   String   @db.Text // JSON string storing parsed fields
+  missingFields     String   @db.Text // JSON string storing missing required fields array
   duplicateDetected Boolean  @default(false)
   processingTime    Int      // in ms
   createdAt         DateTime @default(now())
@@ -85,7 +87,7 @@ model Verification {
   document    Document  @relation(fields: [documentId], references: [id], onDelete: Cascade)
   status      String    // "PENDING", "VERIFIED", "REJECTED", "NEEDS_RESUBMISSION"
   adminId     String
-  comments    String?
+  comments    String?   @db.Text
   reviewedAt  DateTime  @default(now())
 }
 
@@ -97,10 +99,10 @@ model CompliancePassport {
   status                String   @default("PENDING_VERIFICATION") // "VERIFIED", "PENDING_VERIFICATION", "REVOKED"
   verifiedCount         Int      @default(0)
   requiredCount         Int      @default(0)
-  qrCode                String   // SVG path data or text representation
-  digitalSignature      String
+  qrCode                String   @db.Text // SVG path data or text representation
+  digitalSignature      String   @db.Text
   vcId                  String?
-  w3cVcJson             String?
+  w3cVcJson             String?  @db.Text
   signatureAlgorithm    String?
   verificationLatencyMs Float?
   generatedAt           DateTime @default(now())
@@ -110,7 +112,7 @@ model CompliancePassport {
 model Institution {
   id          String   @id @default(uuid())
   name        String
-  description String?
+  description String?  @db.Text
   rating      Float    @default(5.0)
   userId      String   @unique
   user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -126,20 +128,20 @@ model Request {
   institution           Institution @relation(fields: [institutionId], references: [id], onDelete: Cascade)
   companyId             String
   company               Company     @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  documentTypes         String      // JSON string array of requested document types
+  documentTypes         String      @db.Text // JSON string array of requested document types
   status                String      // "PENDING", "APPROVED", "REJECTED", "PARTIAL", "SUBMITTED", "UNDER_REVIEW", "ADDITIONAL_DOCUMENTS_REQUESTED", "COMPLETED"
-  sharedDocuments       String      // JSON string array of document IDs shared
+  sharedDocuments       String      @db.Text // JSON string array of document IDs shared
   requestedAt           DateTime    @default(now())
   respondedAt           DateTime?
   accessExpiry          DateTime?
   
-  purpose               String?
-  additionalNotes       String?
+  purpose               String?     @db.Text
+  additionalNotes       String?     @db.Text
   sharePassport         Boolean     @default(true)
-  additionalDocsRequest String?
+  additionalDocsRequest String?     @db.Text
   shareTokenId          String?
-  shareToken            String?
-  disclosedFields       String?
+  shareToken            String?     @db.Text
+  disclosedFields       String?     @db.Text
 }
 
 model AuditLog {
@@ -149,7 +151,7 @@ model AuditLog {
   companyId String?
   company   Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
   action    String   // "UPLOAD", "VERIFY", "SHARE", "REVOKE", "APPROVE", "REJECT"
-  details   String
+  details   String   @db.Text
   ipAddress String?
   createdAt DateTime @default(now())
 }
@@ -159,7 +161,7 @@ model Notification {
   userId    String
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   title     String
-  message   String
+  message   String   @db.Text
   type      String   // "VERIFIED", "REQUEST", "EXPIRY", "SHARED", "COMMENT"
   read      Boolean  @default(false)
   createdAt DateTime @default(now())
@@ -168,7 +170,7 @@ model Notification {
 model CountryComplianceRules {
   id        String   @id @default(uuid())
   country   String   @unique // "India", "USA", "Germany", "Singapore", "UAE"
-  rules     String   // JSON string containing list of required docs, validation tips, and regulatory details
+  rules     String   @db.Text // JSON string containing list of required docs, validation tips, and regulatory details
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -182,7 +184,7 @@ model McaRegistryEntry {
   rocState          String
   incorporationYear Int
   industrySector    String
-  registeredAddress String?
+  registeredAddress String?  @db.Text
   createdAt         DateTime @default(now())
   updatedAt         DateTime @updatedAt
 }

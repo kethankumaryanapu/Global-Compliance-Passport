@@ -435,7 +435,9 @@ export async function analyzeDocumentWithFastAPI(params: {
   }
 
   if (!response.ok) {
-    throw new Error(parsed?.detail || parsed?.message || `Forensic analyzer error (${response.status})`);
+    const err = new Error(parsed?.detail || parsed?.message || `Forensic analyzer error (${response.status})`);
+    (err as any).status = response.status;
+    throw err;
   }
 
   return parsed as DocumentForensicReport;

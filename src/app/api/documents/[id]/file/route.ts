@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
 import {
+  decodeDocumentBase64Fallback,
   inferMimeType,
   resolveDocumentDiskPath,
   sanitizeUploadFilename,
@@ -34,6 +35,7 @@ export async function GET(
         name: true,
         url: true,
         filePath: true,
+        fileData: true,
         mimeType: true,
         ocrData: true,
         companyId: true,
@@ -57,18 +59,25 @@ export async function GET(
     }
 
     const absolutePath = resolveDocumentDiskPath(doc);
-    if (!absolutePath) {
+    let fileBuffer: Buffer | null = null;
+
+    if (absolutePath) {
+      fileBuffer = await fs.promises.readFile(absolutePath);
+    } else if (doc.fileData) {
+      fileBuffer = decodeDocumentBase64Fallback(doc.fileData);
+    }
+
+    if (!fileBuffer) {
       return NextResponse.json(
         {
           message:
-            'Original document file missing on disk (legacy text or cleaned artifact). Please ask the startup to re-upload if visual inspection is required.',
+            'Original document file missing on disk and no database fallback was stored. Please ask the startup to re-upload if visual inspection is required.',
           code: 'FILE_NOT_FOUND_ON_DISK',
         },
         { status: 404 }
       );
     }
 
-    const fileBuffer = await fs.promises.readFile(absolutePath);
     const contentType = inferMimeType(absolutePath || doc.name, doc.mimeType);
     const safeDownloadName = sanitizeUploadFilename(doc.name);
 

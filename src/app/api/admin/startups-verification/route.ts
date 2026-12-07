@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
 import { getRequiredDocumentsForCIN } from '@/lib/cinParser';
+import { DOCUMENT_SAFE_SELECT } from '@/lib/documentStorage';
 import { normalizeDocTypeCode } from '@/lib/passportStatus';
 
 function safeParseJson(raw: string | null | undefined): Record<string, any> | null {
@@ -39,7 +40,8 @@ export async function GET() {
         user: { select: { id: true, email: true, name: true } },
         documents: {
           orderBy: { createdAt: 'desc' },
-          include: {
+          select: {
+            ...DOCUMENT_SAFE_SELECT,
             verifications: {
               orderBy: { reviewedAt: 'desc' },
               take: 1,

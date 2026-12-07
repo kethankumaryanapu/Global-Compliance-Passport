@@ -19,8 +19,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ message: 'Email and password are required.' }, { status: 400 });
     }
 
-    // Query user and load details depending on role
-    const user = await db.user.findUnique({
+    // Query user (exact normalized match first, then case-insensitive fallback for PostgreSQL safety)
+    let user = await db.user.findUnique({
       where: { email: normalizedEmail },
       include: {
         company: {
@@ -29,6 +29,18 @@ export async function POST(request: Request) {
         institution: true,
       },
     });
+
+    if (!user) {
+      user = await db.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+        include: {
+          company: {
+            include: { passport: true },
+          },
+          institution: true,
+        },
+      });
+    }
 
     if (!user) {
       return NextResponse.json(

@@ -39,6 +39,15 @@ function writeStorageUploadFile(companyId, documentId, filename, buffer) {
   return `storage/uploads/${companyId}/${diskName}`;
 }
 
+const MAX_INLINE_FILE_DATA_BYTES = 5 * 1024 * 1024;
+
+function encodeBase64Fallback(buffer) {
+  if (!buffer || buffer.length === 0 || buffer.length > MAX_INLINE_FILE_DATA_BYTES) {
+    return null;
+  }
+  return buffer.toString('base64');
+}
+
 function inferMimeFromFilename(filename) {
   const ext = path.extname(filename || '').toLowerCase();
   if (ext === '.png') return 'image/png';
@@ -216,6 +225,7 @@ async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
   const actualFilename = ext === '.txt' && !spec.name.endsWith('.txt') ? `${path.basename(spec.name, path.extname(spec.name))}.txt` : spec.name;
   const mimeType = inferMimeFromFilename(actualFilename);
   const sha256Hash = computeSha256(buffer);
+  const fileData = encodeBase64Fallback(buffer);
 
   const enrichedOcr = {
     ...spec.ocr,
@@ -272,6 +282,7 @@ async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
       existing.name !== actualFilename ||
       existing.url !== `/api/documents/${existing.id}/file` ||
       existing.mimeType !== mimeType ||
+      !existing.fileData ||
       fileMissingOnDisk ||
       !(existing.comments || '').includes('magic_bytes') ||
       (existing.ocrData || '').includes('36AABCA9012K1Z5') ||
@@ -286,6 +297,7 @@ async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
           name: actualFilename,
           url: `/api/documents/${existing.id}/file`,
           filePath: relativeFilePath,
+          fileData,
           mimeType,
           ocrData: JSON.stringify(updatedOcr),
           comments: makeCommentsWithPath(),
@@ -300,6 +312,7 @@ async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
       name: actualFilename,
       type: spec.type,
       url: '',
+      fileData,
       mimeType,
       status: spec.status,
       ocrData: JSON.stringify(enrichedOcr),
@@ -315,6 +328,7 @@ async function ensureSeedDocument({ companyId, spec, adminId, defaultExpiry }) {
     data: {
       url: `/api/documents/${doc.id}/file`,
       filePath: relativeFilePath,
+      fileData,
       mimeType,
       ocrData: JSON.stringify({ ...enrichedOcr, storagePath: relativeFilePath }),
     },
@@ -371,51 +385,21 @@ async function main() {
   const twoYearsFromNow = new Date();
   twoYearsFromNow.setFullYear(twoYearsFromNow.getFullYear() + 2);
 
-  // 1. Ensure Trusted Compliance Authority Admin User (admin@gmail.com / admin@45)
-  const existingGmailAdmin = await prisma.user.findUnique({
+  // 1. Ensure Trusted Compliance Authority Admin User (admin@gmail.com / admin@45) — 100% idempotent upsert
+  const primaryAdmin = await prisma.user.upsert({
     where: { email: 'admin@gmail.com' },
+    update: {
+      passwordHash: adminPasswordHash,
+      name: 'Trusted Compliance Authority',
+      role: 'ADMIN',
+    },
+    create: {
+      email: 'admin@gmail.com',
+      passwordHash: adminPasswordHash,
+      name: 'Trusted Compliance Authority',
+      role: 'ADMIN',
+    },
   });
-  const legacyPrimaryAdmin = await prisma.user.findUnique({
-    where: { email: 'admin@123' },
-  });
-
-  let primaryAdmin;
-  if (existingGmailAdmin) {
-    primaryAdmin = await prisma.user.update({
-      where: { id: existingGmailAdmin.id },
-      data: {
-        passwordHash: adminPasswordHash,
-        name: 'Trusted Compliance Authority',
-        role: 'ADMIN',
-      },
-    });
-  } else if (legacyPrimaryAdmin) {
-    primaryAdmin = await prisma.user.update({
-      where: { id: legacyPrimaryAdmin.id },
-      data: {
-        email: 'admin@gmail.com',
-        passwordHash: adminPasswordHash,
-        name: 'Trusted Compliance Authority',
-        role: 'ADMIN',
-      },
-    });
-  } else {
-    primaryAdmin = await prisma.user.create({
-      data: {
-        email: 'admin@gmail.com',
-        passwordHash: adminPasswordHash,
-        name: 'Trusted Compliance Authority',
-        role: 'ADMIN',
-      },
-    });
-  }
-
-  for (const legacyEmail of ['admin@123', 'admin@gcp.com']) {
-    const stale = await prisma.user.findUnique({ where: { email: legacyEmail } });
-    if (stale && stale.role === 'ADMIN' && stale.id !== primaryAdmin.id) {
-      await prisma.user.delete({ where: { id: stale.id } });
-    }
-  }
 
   // 2. Ensure Verifying Institutions (icici@bank.com + partner institutions)
   await upsertUserAndInstitution({

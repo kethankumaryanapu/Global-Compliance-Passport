@@ -1,5 +1,6 @@
 import { db } from './db';
 import { getRequiredDocumentsForCIN } from './cinParser';
+import { DOCUMENT_SAFE_SELECT } from './documentStorage';
 import {
   issueW3CCredential,
   registerGcpStartup,
@@ -95,6 +96,44 @@ export async function ensureCompanySyncedWithFastAPI(
   }
 }
 
+export function isFastApiStartupNotFoundError(error: unknown): boolean {
+  const err = error as { status?: number; message?: string } | null | undefined;
+  if (!err) return false;
+  const msg = String(err.message || '').toLowerCase();
+  if (msg.includes('startup not found')) return true;
+  return err.status === 404 && (msg.includes('startup') || msg.includes('not found'));
+}
+
+/**
+ * Lazy FastAPI re-sync helper for ephemeral FastAPI SQLite cold starts on Render.
+ * If FastAPI responds with 404 "Startup not found", re-registers the company from
+ * PostgreSQL via POST /api/gcp/startups, updates gcpStartupId, and retries once.
+ */
+export async function withFastApiStartupRetry<T>(
+  companyId: string,
+  operation: (gcpStartupId: string) => Promise<T>,
+  initialGcpStartupId?: string | null
+): Promise<T> {
+  let startupId = initialGcpStartupId || (await ensureCompanySyncedWithFastAPI(companyId));
+  if (!startupId) {
+    throw new Error('Unable to register company with FastAPI microservice.');
+  }
+
+  try {
+    return await operation(startupId);
+  } catch (error: any) {
+    if (!isFastApiStartupNotFoundError(error) && error?.status !== 404) {
+      throw error;
+    }
+
+    const rehydratedId = await ensureCompanySyncedWithFastAPI(companyId);
+    if (!rehydratedId) {
+      throw error;
+    }
+    return await operation(rehydratedId);
+  }
+}
+
 /**
  * Ensures the startup is registered in the FastAPI GCP microservice, issues/refreshes
  * a signed W3C Verifiable Credential when needed, verifies cryptographic latency,
@@ -114,6 +153,7 @@ export async function syncCompanyW3CPassport(
         include: {
           documents: {
             where: { status: { in: ['VERIFIED', 'Verified'] } },
+            select: DOCUMENT_SAFE_SELECT,
             orderBy: { createdAt: 'desc' },
           },
         },
@@ -235,6 +275,7 @@ export async function syncCompanyW3CPassport(
                 include: {
                   documents: {
                     where: { status: { in: ['VERIFIED', 'Verified'] } },
+                    select: DOCUMENT_SAFE_SELECT,
                     orderBy: { createdAt: 'desc' },
                   },
                 },
@@ -252,13 +293,20 @@ export async function syncCompanyW3CPassport(
     }
 
     if (shouldIssue) {
-      const issued = await issueW3CCredential({
-        startup_id: gcpStartupId,
-        credential_type: 'GlobalCompliancePassportCredential',
-        claims,
-        algorithm: options?.algorithm || 'RSA-PSS',
-        validity_days: 365,
-      });
+      const issued = await withFastApiStartupRetry(
+        company.id,
+        (resolvedStartupId) =>
+          issueW3CCredential({
+            startup_id: resolvedStartupId,
+            credential_type: 'GlobalCompliancePassportCredential',
+            claims,
+            algorithm: options?.algorithm || 'RSA-PSS',
+            validity_days: 365,
+          }),
+        gcpStartupId
+      );
+
+      gcpStartupId = issued.startup_id || gcpStartupId;
 
       const verified = await verifyW3CCredential({
         vc_id: issued.vc_id,
@@ -282,6 +330,7 @@ export async function syncCompanyW3CPassport(
             include: {
               documents: {
                 where: { status: { in: ['VERIFIED', 'Verified'] } },
+                select: DOCUMENT_SAFE_SELECT,
                 orderBy: { createdAt: 'desc' },
               },
             },
@@ -322,15 +371,20 @@ export async function syncAndAuditCompanyWithFastAPI(companyId: string): Promise
     const primaryCode = mapCountryToJurisdictionCode(synced.passport.company?.country);
     const jurisdictions = Array.from(new Set([primaryCode, 'IN', 'SG', 'US', 'EU']));
 
-    await runMultiBorderAudit({
-      situation_mode: 3,
-      startup_id: synced.gcpStartupId,
-      vc_id: synced.passport.vcId,
-      jurisdictions,
-      cross_border_metrics: {
-        passportStatus: synced.passport.status,
-      },
-    });
+    await withFastApiStartupRetry(
+      companyId,
+      (resolvedStartupId) =>
+        runMultiBorderAudit({
+          situation_mode: 3,
+          startup_id: resolvedStartupId,
+          vc_id: synced.passport.vcId,
+          jurisdictions,
+          cross_border_metrics: {
+            passportStatus: synced.passport.status,
+          },
+        }),
+      synced.gcpStartupId
+    );
   } catch (error: any) {
     console.warn('Background FastAPI VC/audit sync failed:', error?.message);
   }

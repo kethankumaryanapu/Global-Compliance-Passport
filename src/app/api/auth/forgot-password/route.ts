@@ -15,9 +15,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const user = await db.user.findUnique({
-      where: { email: normalizedEmail },
-    });
+    const user =
+      (await db.user.findUnique({
+        where: { email: normalizedEmail },
+      })) ||
+      (await db.user.findFirst({
+        where: { email: { equals: normalizedEmail, mode: 'insensitive' } },
+      }));
 
     if (!user) {
       return NextResponse.json({

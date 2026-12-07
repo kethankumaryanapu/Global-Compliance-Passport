@@ -3,6 +3,43 @@ import path from 'path';
 
 export const STORAGE_UPLOADS_ROOT = path.resolve(process.cwd(), 'storage', 'uploads');
 export const LEGACY_UPLOADS_ROOT = path.resolve(process.cwd(), 'public', 'uploads');
+export const MAX_INLINE_FILE_DATA_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export const DOCUMENT_SAFE_SELECT = {
+  id: true,
+  name: true,
+  type: true,
+  url: true,
+  filePath: true,
+  mimeType: true,
+  status: true,
+  version: true,
+  ocrData: true,
+  expiryDate: true,
+  comments: true,
+  companyId: true,
+  createdAt: true,
+  updatedAt: true,
+} as const;
+
+export function encodeDocumentBase64Fallback(buffer: Buffer): string | null {
+  if (!buffer || buffer.length === 0 || buffer.length > MAX_INLINE_FILE_DATA_BYTES) {
+    return null;
+  }
+  return buffer.toString('base64');
+}
+
+export function decodeDocumentBase64Fallback(fileData?: string | null): Buffer | null {
+  if (!fileData) return null;
+  const trimmed = fileData.trim();
+  if (!trimmed) return null;
+  const base64Payload = trimmed.startsWith('data:')
+    ? trimmed.slice(trimmed.indexOf(',') + 1)
+    : trimmed;
+  if (!base64Payload) return null;
+  const decoded = Buffer.from(base64Payload, 'base64');
+  return decoded.length > 0 ? decoded : null;
+}
 
 const EXT_TO_MIME: Record<string, string> = {
   '.png': 'image/png',

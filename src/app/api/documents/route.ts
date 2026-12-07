@@ -14,9 +14,15 @@ import {
 } from '@/lib/gcpBackend';
 import crypto from 'crypto';
 import {
+  DOCUMENT_SAFE_SELECT,
+  encodeDocumentBase64Fallback,
   inferMimeType,
   saveOriginalDocumentFile,
 } from '@/lib/documentStorage';
+import {
+  ensureCompanySyncedWithFastAPI,
+  isFastApiStartupNotFoundError,
+} from '@/lib/gcpPassportSync';
 
 function safeParseJson(raw: string | null | undefined): Record<string, any> {
   if (!raw) return {};
@@ -78,15 +84,18 @@ export async function POST(request: Request) {
     });
 
     // Save raw original bytes to storage/uploads/<companyId>/<documentId>_<safeFileName>
+    // AND persist base64 fallback (<= 5 MB) in PostgreSQL to survive ephemeral disk wipes
     const { relativePath: relativeFilePath, absolutePath: absoluteFilePath } =
       await saveOriginalDocumentFile(payload.companyId, doc.id, originalName, fileBuffer);
     const protectedStreamUrl = `/api/documents/${doc.id}/file`;
+    const fileDataFallback = encodeDocumentBase64Fallback(fileBuffer);
 
     await db.document.update({
       where: { id: doc.id },
       data: {
         url: protectedStreamUrl,
         filePath: relativeFilePath,
+        fileData: fileDataFallback,
         mimeType: detectedMime,
       },
     });
@@ -106,6 +115,10 @@ export async function POST(request: Request) {
         companyId: payload.companyId,
         id: { not: doc.id },
         status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
+      },
+      select: {
+        id: true,
+        ocrData: true,
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -127,7 +140,7 @@ export async function POST(request: Request) {
     let engineUsed = 'FastAPIForensicVerifier';
 
     try {
-      forensicReport = await analyzeDocumentWithFastAPI({
+      const forensicPayload = {
         fileBuffer,
         filename: name || file.name,
         contentType: file.type,
@@ -136,7 +149,17 @@ export async function POST(request: Request) {
         registeredCin: company.regNumber,
         existingPan,
         existingGstin,
-      });
+      };
+      try {
+        forensicReport = await analyzeDocumentWithFastAPI(forensicPayload);
+      } catch (innerErr: any) {
+        if (isFastApiStartupNotFoundError(innerErr) || innerErr?.status === 404) {
+          await ensureCompanySyncedWithFastAPI(company.id);
+          forensicReport = await analyzeDocumentWithFastAPI(forensicPayload);
+        } else {
+          throw innerErr;
+        }
+      }
     } catch (fastApiErr: any) {
       console.warn(
         'FastAPI forensic analyzer unavailable, falling back to local Step 1 validator:',
@@ -424,6 +447,7 @@ export async function POST(request: Request) {
         expiryDate: parsedExpiry,
         comments: storedCommentsPayload,
       },
+      select: DOCUMENT_SAFE_SELECT,
     });
 
     // Record Step 1 verification outcome; AUTO_REJECTED stays out of Admin pending queue
@@ -516,7 +540,10 @@ export async function GET(request: Request) {
         }),
         db.document.findMany({
           where: { companyId: payload.companyId },
-          include: { aiExtraction: true },
+          select: {
+            ...DOCUMENT_SAFE_SELECT,
+            aiExtraction: true,
+          },
           orderBy: { createdAt: 'desc' },
         }),
       ]);
@@ -534,7 +561,8 @@ export async function GET(request: Request) {
       }
     } else if (payload.role === 'ADMIN') {
       documents = await db.document.findMany({
-        include: {
+        select: {
+          ...DOCUMENT_SAFE_SELECT,
           company: true,
           verifications: {
             orderBy: { reviewedAt: 'desc' },
@@ -557,7 +585,10 @@ export async function GET(request: Request) {
         if (consentRequest) {
           documents = await db.document.findMany({
             where: { companyId },
-            include: { aiExtraction: true },
+            select: {
+              ...DOCUMENT_SAFE_SELECT,
+              aiExtraction: true,
+            },
             orderBy: { createdAt: 'desc' },
           });
         }

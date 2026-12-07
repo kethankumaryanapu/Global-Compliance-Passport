@@ -62,6 +62,11 @@ export async function recalculatePassportStatus(
     where: { id: companyId },
     include: {
       documents: {
+        select: {
+          id: true,
+          type: true,
+          status: true,
+        },
         orderBy: { createdAt: 'desc' },
       },
       passport: true,
