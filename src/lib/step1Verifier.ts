@@ -24,6 +24,7 @@ export interface Step1VerificationOutput {
   checks: Step1CheckSummary[];
   forensicChecks: ForensicCheckItem[];
   reasons: string[];
+  softNotes: string[];
 }
 
 const SLOT_DISPLAY_NAMES: Record<string, string> = {
@@ -685,9 +686,6 @@ export function verifyDocumentStep1(params: {
       if (!verifyGstinChecksumMod36(gstins[0])) {
         formatPassed = false;
         formatReason = `Invalid GSTIN '${gstins[0]}': failed official Mod-36 checksum verification.`;
-      } else if (existingPan && gstins[0].slice(2, 12) !== existingPan.trim().toUpperCase()) {
-        formatPassed = false;
-        formatReason = `GSTIN embedded PAN '${gstins[0].slice(2, 12)}' does not match registered Company PAN '${existingPan.trim().toUpperCase()}'.`;
       }
     }
   } else if (slotCode === 'FSSAI') {
@@ -699,42 +697,63 @@ export function verifyDocumentStep1(params: {
     }
   }
 
-  // 5. Smart Entity Identity Consistency (CIN match auto-passes ornate/arched certificates)
+  // 5. Statutory & Cross-Document Entity Identity Consistency
+  // Hard-reject ONLY on concrete conflicts (CIN, state jurisdiction, or cross-doc PAN).
+  // Display/trade vs legal name differences pass Step 1 with a soft note for Step 2 Admin visual review.
   let entityPassed = true;
   let entityReason: string | null = null;
+  const softNotes: string[] = [];
   const regCinClean = (registeredCin || '').replace(/\s+/g, '').trim().toUpperCase();
+  const existingPanClean = (existingPan || '').replace(/\s+/g, '').trim().toUpperCase();
+  const uploadedCompanyPan =
+    slotCode === 'GST' && gstins[0]
+      ? gstins[0].slice(2, 12)
+      : slotCode === 'PAN' && pans[0]
+      ? pans[0]
+      : null;
 
   if (alnumCount < 25) {
     entityPassed = false;
     entityReason = 'Unable to verify entity identity on unreadable file.';
-  } else if (cins.length > 0 && CIN_STRICT_RE.test(regCinClean)) {
-    if (!cins.includes(regCinClean)) {
-      entityPassed = false;
-      entityReason = `CIN mismatch: document shows '${cins[0]}', expected '${regCinClean}'.`;
-    } else {
-      // Exact CIN match automatically passes entity identity (resilient to arched Share Certificate titles)
-      entityPassed = true;
-    }
-  } else if (slotCode !== 'KYC' && companyName.trim()) {
-    const overlap = computeFuzzyTokenOverlap(companyName, searchableUpper);
-    if (overlap < 0.5) {
-      entityPassed = false;
-      entityReason = `Entity identity mismatch: uploaded document does not match '${companyName}'.`;
-    }
-  }
-
-  // Cross-check state TIN matches CIN state code if both CIN and GSTIN/FSSAI are present
-  if (entityPassed && CIN_STRICT_RE.test(regCinClean)) {
+  } else if (cins.length > 0 && CIN_STRICT_RE.test(regCinClean) && !cins.includes(regCinClean)) {
+    // 1. Conflicting CIN
+    entityPassed = false;
+    entityReason = 'CIN mismatch: document CIN does not match registered entity CIN.';
+  } else if (CIN_STRICT_RE.test(regCinClean)) {
+    // 2. Conflicting State / Jurisdiction Code (for GST or FSSAI)
     const cinState = regCinClean.slice(6, 8);
     const expectedTin = CIN_STATE_TO_TIN[cinState];
     if (expectedTin) {
       if (slotCode === 'GST' && gstins[0] && gstins[0].slice(0, 2) !== expectedTin) {
         entityPassed = false;
-        entityReason = `GSTIN state code '${gstins[0].slice(0, 2)}' contradicts registered CIN state '${cinState}' (expected '${expectedTin}').`;
+        entityReason = 'State jurisdiction mismatch with registered CIN.';
       } else if (slotCode === 'FSSAI' && fssais[0] && fssais[0].slice(1, 3) !== expectedTin) {
         entityPassed = false;
-        entityReason = `FSSAI state code '${fssais[0].slice(1, 3)}' contradicts registered CIN state '${cinState}' (expected '${expectedTin}').`;
+        entityReason = 'State jurisdiction mismatch with registered CIN.';
       }
+    }
+  }
+
+  // 3. Conflicting Cross-Document PAN (for PAN or GST slots)
+  if (
+    entityPassed &&
+    existingPanClean &&
+    PAN_STRICT_RE.test(existingPanClean) &&
+    uploadedCompanyPan &&
+    PAN_STRICT_RE.test(uploadedCompanyPan) &&
+    uploadedCompanyPan !== existingPanClean
+  ) {
+    entityPassed = false;
+    entityReason = 'Cross-document PAN mismatch with previously verified filings.';
+  }
+
+  // Soft informational note for trade/legal name variance (never auto-rejects)
+  if (entityPassed && slotCode !== 'KYC' && companyName.trim()) {
+    const overlap = computeFuzzyTokenOverlap(companyName, searchableUpper);
+    if (overlap < 0.5) {
+      const note = 'Trade/legal name variance flagged for Step 2 Admin visual review';
+      softNotes.push(note);
+      extractedFields.identityVarianceNote = note;
     }
   }
 
@@ -742,6 +761,13 @@ export function verifyDocumentStep1(params: {
     (r): r is string => Boolean(r)
   );
   const accepted = reasons.length === 0;
+
+  const baseEntityDetail = cins.includes(regCinClean)
+    ? `Registered CIN '${regCinClean}' confirmed.`
+    : 'Statutory identifiers consistent with registered entity.';
+  const entityDetail =
+    entityReason ||
+    (softNotes.length > 0 ? `${baseEntityDetail} ${softNotes[0]}.` : baseEntityDetail);
 
   const checks: Step1CheckSummary[] = [
     {
@@ -766,11 +792,7 @@ export function verifyDocumentStep1(params: {
     {
       label: 'Entity Identity Consistency',
       passed: entityPassed,
-      detail:
-        entityReason ||
-        (cins.includes(regCinClean)
-          ? `Registered CIN '${regCinClean}' confirmed.`
-          : `Entity '${companyName}' confirmed.`),
+      detail: entityDetail,
     },
   ];
 
@@ -824,5 +846,6 @@ export function verifyDocumentStep1(params: {
     checks,
     forensicChecks,
     reasons,
+    softNotes,
   };
 }

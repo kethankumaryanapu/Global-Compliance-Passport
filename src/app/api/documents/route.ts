@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { verifyToken } from '@/lib/auth';
 import { db } from '@/lib/db';
 import {
+  normalizeDocTypeCode,
   recalculatePassportStatus,
   recomputeCompanyVerificationStatus,
 } from '@/lib/passportStatus';
@@ -142,15 +143,20 @@ export async function POST(request: Request) {
         companyId: payload.companyId,
         status: { in: ['VERIFIED', 'PENDING_ADMIN_REVIEW', 'AI_VALIDATED', 'Verified'] },
       },
-      select: { id: true, ocrData: true },
+      select: { id: true, type: true, ocrData: true },
       orderBy: { createdAt: 'desc' },
     });
 
     let existingPan: string | null = null;
     for (const d of existingCompanyDocs) {
+      const normalizedExistingType = normalizeDocTypeCode(d.type);
+      if (!['INCORPORATION', 'PAN', 'GST'].includes(normalizedExistingType)) continue;
       const parsed = safeParseJson(d.ocrData);
-      if (!existingPan && (parsed.pan || parsed.panNumber)) {
-        existingPan = String(parsed.pan || parsed.panNumber).trim().toUpperCase();
+      const candidate = String(parsed.pan || parsed.panNumber || '')
+        .trim()
+        .toUpperCase();
+      if (candidate && /^[A-Z]{5}\d{4}[A-Z]$/.test(candidate) && candidate[3] !== 'P') {
+        existingPan = candidate;
         break;
       }
     }
@@ -273,6 +279,7 @@ export async function POST(request: Request) {
       detectedType: step1.detectedSlotLabel,
       expectedType: type,
       reasons: finalReasons,
+      softNotes: step1.softNotes,
       engineUsed: 'TypeScriptStep1Verifier',
     });
 
